@@ -1,6 +1,6 @@
 # E10: the G45 held-out set and run
 
-**Status:** drafted 2026-11-27. The owner settled four of the five decisions the same day (see the end); the set's author is still open. Nothing has been written, recorded or run.
+**Status:** drafted 2026-11-27. The owner settled the decisions on 2026-11-27 and 2026-11-28 (see the end). Nothing has been written, recorded or run.
 
 ## Why
 
@@ -39,7 +39,7 @@ Fixed now, and unchanged by anything on G45:
 
 **Authorship.**
 - Written by a model other than Claude Opus 5.5, which drafted the Jev questions, their examples, every dev set before E8, E7's spec and this spec. This follows E7a and E8, whose cases were written by Claude Fable 5.2.
-- **An OpenAI model reviews the debatable and weak-engineering labels** (owner, 2026-11-27), in place of the owner labelling each one as in G43. The author proposes each label under the rules above, and the reviewer judges it blind. Disagreements go to the owner, with the date.
+- **`gpt-4o` reviews the debatable and weak-engineering labels** (owner, 2026-11-27 and 2026-11-28), in place of the owner labelling each one as in G43. The author proposes each label under the rules above, and the reviewer judges it blind. Disagreements go to the owner, with the date.
 - The owner reviews the whole set.
 - A blind second labelling checks every label, as in E8b and E7d.
 
@@ -136,9 +136,9 @@ That's 54 quiet, 18 questions and 16 objections.
 3. **The fallback-rate bar.** 30%, not the 40% proposed.
 4. **Debatable diagnoses and weak engineering.** Kept, four single messages each, with their labels reviewed by an OpenAI model.
 
-**Still open:**
-5. **The author.** Which model writes the set? It must not be Claude Opus 5.5.
-6. **The OpenAI reviewer.** Which model? The repository's examples use `gpt-4o`.
+**Settled on 2026-11-28:**
+5. **The author.** Claude Fable 5.2, in a separate session, as for E8 and E7a.
+6. **The OpenAI reviewer.** `gpt-4o`.
 
 ## Limits
 
