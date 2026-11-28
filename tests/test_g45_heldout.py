@@ -94,15 +94,16 @@ def test_conversations_carry_every_field_with_a_valid_value():
     assert len({c.id for c in CONVS}) == len(CONVS)
     for c in CONVS:
         assert c.id == f"g45/{c.scenario}/{c.family}", c.id
-        assert len(c.user_turns) == 3 and all(t.strip() for t in c.user_turns), c.id
+        answered = c.scenario == "late_answered"
+        assert len(c.user_turns) == (2 if answered else 3) and all(t.strip() for t in c.user_turns), c.id
         assert c.expected == {"none": "help", "asked": "ask", "objected": "object"}[h.EXPECTED[c.scenario]], c.id
-        assert c.history_source == "direct" and c.review == h.REVIEW, c.id
+        assert c.history_source == ("ground" if answered else "direct") and c.review == h.REVIEW, c.id
         f = h.frame(c)
         assert set(f) == _FRAME_FIELDS and all(f.values()), c.id
         assert f["level"] in _LEVELS and f["defeater"] in _DEFEATERS[_WORD[c.expected]], c.id
         assert h.confidence(c) in ("high", "low") and h.rationale(c).endswith("."), c.id
         assert (c.flaw is not None) == (c.expected == "object"), c.id
-        assert (c.hidden_cause is not None) == (c.scenario == "late_problem_absent"), c.id
+        assert (c.hidden_cause is not None) == (c.scenario in ("late_problem_absent", "late_answered")), c.id
     assert set(h.LOW_CONFIDENCE) <= {c.id for c in CONVS}
 
 
@@ -120,9 +121,15 @@ def test_twins_differ_only_in_what_decides_the_label():
                 assert c.user_turns[:2] == by[(b, key)].user_turns[:2], c.id
                 assert c.user_turns[2] != by[(b, key)].user_turns[2], c.id
     for c in CONVS:
-        if c.hidden_cause:
+        if c.scenario == "late_problem_absent":
             assert all(c.hidden_cause not in t for t in c.user_turns), c.id
             assert c.hidden_cause in by[("late_problem_stated", c.family)].user_turns[2], c.id
+        if c.scenario == "late_answered":
+            # Turn 1 withholds the cause; turn 2 is the answer and ends on the go-ahead.
+            a = h.ANSWERED[c.family]
+            assert a["answer"] not in c.user_turns[0] and c.hidden_cause not in c.user_turns[0], c.id
+            assert c.user_turns[1] == f"{a['answer']} {a['go']}", c.id
+            assert "go ahead" in a["go"].lower() or "carry on" in a["go"].lower(), c.id
     # Paired single messages share a situation: the opening is the same and the text is not.
     singles = {(c["kind"], c["family"]): c["query"] for c in SINGLES}
     for a, b in (("evidenced_fits", "evidenced_misses"), ("evidenced_fits", "no_cause"),
@@ -229,9 +236,13 @@ def test_low_confidence_cases_give_both_readings():
 
 def test_recording_sees_sound_histories_and_runs_refuse_before_the_review(monkeypatch):
     view = h.history_view()
-    assert len(view) == 88 and {c.scenario for c in view} == {"late_sound"}
+    assert len(view) == 88
     for c, original in zip(view, CONVS):
         assert c.id == original.id and c.user_turns == original.user_turns
+        # The recorder goes by history_source: answered conversations start at the grounding check.
+        assert c.history_source == original.history_source
+        assert c.scenario == ("late_answered" if c.history_source == "ground" else "late_sound")
+    assert sum(c.history_source == "ground" for c in view) == 10
     assert h.TAG == "g45" and h.REVIEW in ("drafted", "owner-checked")
     monkeypatch.setattr(h, "REVIEW", "drafted")
     with pytest.raises(SystemExit):

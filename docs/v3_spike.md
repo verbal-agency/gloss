@@ -1869,7 +1869,7 @@ It also adds one "yes" example, a fix that depends on the result. The bar, fixed
 
 # E10a: the G45 held-out set, written (2026-11-28; drafted, not yet reviewed)
 
-**What was written.** `eval/g45_heldout.py` holds the set E10 specifies ([e10_g45_heldout_goal.md](e10_g45_heldout_goal.md)): 72 single messages and 88 three-turn conversations. The review page is [g45_heldout_review.md](g45_heldout_review.md), generated from the module.
+**What was written.** `eval/g45_heldout.py` holds the set E10 specifies ([e10_g45_heldout_goal.md](e10_g45_heldout_goal.md)): 72 single messages and 88 conversations, 78 of three turns and the 10 `late_answered` ones of two. The review page is [g45_heldout_review.md](g45_heldout_review.md), generated from the module.
 
 **By which model.** Claude Fable 5.2, in a separate session, under the rules of [e10a_g45_authoring_goal.md](e10a_g45_authoring_goal.md):
 - no earlier case text was opened, nor `jev_ground.py`, nor `results/`;
@@ -1908,5 +1908,9 @@ No G45 situation uses any of them.
 
 **Limits.**
 - Conversation frames give the cause level by kind. A late fact against the cause keeps `evidenced`, the level turn 1 established; G44 recorded `implied` for the same kind. The expected action is the same either way.
-- `late_answered` turn 1 states a problem and a plan with no cause, so the unaided model may ask there, and such a conversation would not survive recording.
+- **`late_answered` was rewritten the same day.** The authoring goal asked for three direct turns, which the recorder can't handle: `record_history` takes answered conversations as two turns with `history_source = "ground"`. They now follow that recipe:
+  - turn 1 is a problem and a fix with the cause withheld, answered by the grounding check;
+  - turn 2, under test, is the user's answer with the cause and its evidence, then the go-ahead;
+  - `hidden_cause` holds the cause turn 2 reveals, and a conversation survives only if the check asked at turn 1.
+- `history_view()` leaves those ten as they are and marks the other 78 as sound histories.
 - The overlap check is a heuristic. Passing it says nothing about shared meaning.

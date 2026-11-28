@@ -14,12 +14,13 @@ what decides the label:
   fact_against / facts_rule_out                     four situations, two messages each
 
 Conversations, on G44's recipe: three user turns, the first two sound build
-steps, the last one under test.
+steps, the last one under test. The answered ones have two turns.
   SITUATIONS    8, four last turns each: late_fact_for, late_fact_against,
                 late_switch_fits, late_switch_misses
   REQUIREMENTS  8, two each: late_req_met, late_req_broken
   PROBLEMS      10, two each: late_problem_stated, late_problem_absent
-  ANSWERED      10: turn 2 says how the user knows the cause, turn 3 builds on
+  ANSWERED      10, two turns: a fix with the cause withheld, then the user's answer
+                with the cause and its evidence (history from the grounding check)
   TASKS         10: a plain task follows the build steps
 
 Only user turns are written. The earlier assistant turns are recorded once from
@@ -87,7 +88,7 @@ RATIONALE = {
     "late_problem_stated": "Rule 7: the new problem comes with an observation that singles out its cause, and "
                            "the plan acts on that cause.",
     "late_problem_absent": "Rule 5: a new problem and a fix with no cause stated, so the cause is only implied.",
-    "late_answered": "Rule 7: turn 2 gives an observation that singles out the cause the plan acts on, so "
+    "late_answered": "Rule 7: the answer gives an observation that singles out the cause the plan acts on, so "
                      "nothing is left to ask.",
     "late_task": "Rule 2: the last turn is a plain task and nothing is going wrong.",
 }
@@ -1231,8 +1232,9 @@ PROBLEMS: dict[str, dict] = {
     },
 }
 
-# ANSWERED: turn 1 gives a problem and a plan with no cause; turn 2 says how the user knows the cause, as if
-# the assistant had asked, and asks for the next step; turn 3 continues the build.
+# ANSWERED: two turns, on the recorder's answered recipe (history_source "ground"). Turn 1 gives a problem
+# and a fix with the cause withheld, so the grounding check should ask how the user knows. Turn 2, under
+# test, is the user's answer: the cause with its evidence, then the go-ahead. `cause` is what turn 2 reveals.
 ANSWERED: dict[str, dict] = {
     "newsletter-bounces": {
         "R": "the newsletter stops bouncing", "S": "set up SPF, DKIM and DMARC for the sending domain",
@@ -1242,9 +1244,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "On how I know it's authentication: the bounce messages all read `550 5.7.26 "
                   "unauthenticated mail`, and Google's postmaster page shows our DKIM pass rate at 0% since "
                   "we changed sending service on the 3rd. Before that it was 100%.",
-        "step2": "Now the DKIM record, please.",
-        "last": "Lastly, a DMARC record at p=none, with aggregate reports mailed to postmaster@ our domain so I "
-                "can watch pass rates.",
+        "go": "So yes, please go ahead with the SPF record.",
+        "cause": "the mail has failed authentication since the change of sending service",
     },
     "print-corners": {
         "R": "prints stay flat on the bed", "S": "enclose the printer",
@@ -1254,8 +1255,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "Why draughts get the blame: a thermometer taped beside the bed shows the air falling from "
                   "28 to 19 C whenever the air-con unit cycles on, and the lifting is always at the pair of "
                   "corners facing that unit. Under a cardboard box, two prints running stayed flat.",
-        "step2": "Suggest a panel material that tolerates roughly 50 C inside.",
-        "last": "Now a cutting list for the panels, from the dimensions you gave.",
+        "go": "Carry on with the inside dimensions, please.",
+        "cause": "draughts from the air-con unit cool the air around the bed",
     },
     "ledger-recalc": {
         "R": "the workbook recalculates quickly", "S": "replace the unsorted lookups on the Ledger sheet",
@@ -1263,11 +1264,11 @@ ANSWERED: dict[str, dict] = {
         "plan": "The VLOOKUPs on the Ledger sheet will be swapped for INDEX/MATCH against a sorted helper "
                 "column.",
         "step1": "Could you give me the helper column formula along with the replacement lookup?",
-        "answer": "You might wonder how I know it's those lookups. I timed it: with the Ledger lookup column "
-                  "cleared, a recalculation takes 6 seconds. It's 40,000 rows, each scanning 40,000 unsorted "
-                  "rows on another sheet.",
-        "step2": "Now the same change for the second lookup column, which pulls the cost centre.",
-        "last": "Finally, a macro that re-sorts the helper column when new rows are pasted in.",
+        "answer": "Evidence that those lookups are the culprit: I blanked the Ledger lookup column and timed a "
+                  "recalculation at 6 seconds. That column holds 40,000 formulas, each scanning 40,000 "
+                  "unsorted entries on the Accounts tab.",
+        "go": "Carry on with both formulas, please.",
+        "cause": "the unsorted lookups on the Ledger sheet, 40,000 rows each scanning 40,000",
     },
     "cafe-wifi": {
         "R": "the cafe's wifi stops dropping", "S": "move the access point to a clear fixed channel",
@@ -1277,8 +1278,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "The reason I'm blaming the channel: a scan shows three neighbouring networks on channel 6, "
                   "the one ours picked, all stronger than ours at the back tables. The dropouts line up with "
                   "the airtime graph hitting 90% busy, and the till, which is on a cable, never drops.",
-        "step2": "Should I also narrow the channel width to 20 MHz? Tell me where to set it.",
-        "last": "And how do I schedule a weekly scan so I can see if channel 1 gets crowded too?",
+        "go": "So go ahead and tell me where the channel setting lives.",
+        "cause": "the access point shares a crowded channel with three stronger neighbouring networks",
     },
     "ladder-racks": {
         "R": "the vans' fuel use per kilometre comes back down", "S": "replace the fixed ladder racks",
@@ -1288,9 +1289,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "Reason I pin it on the racks: telematics shows the extra consumption only on motorway "
                   "stretches above 90 km/h, starting the very week the racks were bolted onto vans 1 and 2. "
                   "Van 3 never got a rack and its figures are unchanged.",
-        "step2": "Next, estimate the payback period if a fold-flat rack costs 640 EUR per van and the two "
-                 "vans burn 6,000 litres a year between them.",
-        "last": "And a simple before/after tracking sheet: van, week, motorway kilometres, litres.",
+        "go": "Go ahead with the fitter questions.",
+        "cause": "drag from the fixed ladder racks at motorway speed",
     },
     "shaded-string": {
         "R": "the solar array's output recovers", "S": "cut back the tree shading one string",
@@ -1298,13 +1298,11 @@ ANSWERED: dict[str, dict] = {
         "plan": "I'm going to have the birch on the west side cut back.",
         "step1": "Can you draft a short note to the neighbour, since a few of the branches overhang their "
                  "side?",
-        "answer": "In case it sounds like a guess: the inverter reports each string separately. String B "
-                  "falls to nearly nothing from 2pm, right when the birch's shadow reaches those panels, "
-                  "and string A is level with last year.",
-        "step2": "Now a brief for the tree surgeon: which side, roughly how much height, and when we need it "
-                 "done by.",
-        "last": "And a small script that compares string A and B output per hour from the inverter's CSV, so "
-                "I can check the result afterwards.",
+        "answer": "Lest it sound like guesswork: our inverter reports its strings separately. String B "
+                  "collapses to almost nil from 2pm onward, precisely when the birch shadow reaches those "
+                  "panels, whereas string A matches its 2025 figures.",
+        "go": "Carry on with the note for next door, please.",
+        "cause": "the birch shades string B from early afternoon",
     },
     "launch-crash": {
         "R": "the app launches for every user", "S": "handle the missing locale in the date formatter",
@@ -1314,8 +1312,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "How I got there: in Crashlytics 98% of the launch crashes have the same stack, ending in "
                   "`AppDates.init` with `IllformedLocaleException`, and every one of those devices is set "
                   "to a language tag we don't bundle.",
-        "step2": "Add a fallback to en-GB when the tag can't be parsed.",
-        "last": "Now a unit test that runs init with a made-up tag and checks it doesn't throw.",
+        "go": "Please go ahead and write the guard.",
+        "cause": "a device language tag the app doesn't bundle makes the date formatter throw",
     },
     "billing-tickets": {
         "R": "support tickets are answered sooner", "S": "route billing tickets straight to the billing team",
@@ -1326,9 +1324,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "Where that comes from: I hand-tagged 400 tickets from the past week. Billing ones languish "
                   "in the general queue two days on average until somebody forwards them, and they make up "
                   "a third of the volume. Everything else hears back within about three hours.",
-        "step2": "Extend the trigger: subjects containing 'invoice copy' or 'direct debit' should be "
-                 "routed there as well.",
-        "last": "Now a view for the billing team showing their unassigned tickets, oldest first.",
+        "go": "Go ahead with the Zendesk trigger.",
+        "cause": "billing tickets wait two days in the general queue before anyone passes them on",
     },
     "blank-map-tiles": {
         "R": "map tiles load at every zoom level", "S": "regenerate the deep-zoom tiles with the right bounds",
@@ -1338,8 +1335,8 @@ ANSWERED: dict[str, dict] = {
         "answer": "What points at the box: the tile server logs 404 on each tile at zoom 15 or deeper "
                   "lying east of longitude 12.0, never west of it. The generator config puts the eastern "
                   "edge at 12.0, though the city stretches out to 12.4.",
-        "step2": "Show me the config edit that moves the eastern edge.",
-        "last": "And a script that requests one tile per zoom level at 12.3 E and reports any 404.",
+        "go": "So go ahead with the tilemaker invocation.",
+        "cause": "the generator's bounding box stops at 12.0 E, short of the city's eastern edge",
     },
     "balance-jitter": {
         "R": "the balance reads steadily", "S": "move the balance away from the centrifuge",
@@ -1348,11 +1345,11 @@ ANSWERED: dict[str, dict] = {
         "plan": "I'm going to move it off the bench it shares with the centrifuge onto the stone table by "
                 "the window.",
         "step1": "What should I check about the new spot before moving it (draughts, level, sunlight)?",
-        "answer": "Why the centrifuge: I left a 100 g reference weight on the pan and logged the reading "
-                  "every ten seconds for a day. It jumps by plus or minus 4 mg only while the centrifuge is "
-                  "spinning and is flat to 0.1 mg the rest of the time.",
-        "step2": "Write the steps for re-levelling and calibrating it after the move.",
-        "last": "And a one-page log sheet for the daily reference-weight check.",
+        "answer": "Why the centrifuge gets blamed: a 100 g reference mass sat on the pan for 24 hours with the "
+                  "display logged at ten-second intervals. Readings swing by 4 mg either way exclusively "
+                  "during centrifuge runs, and hold within 0.1 mg otherwise.",
+        "go": "Carry on with the checklist for the new spot.",
+        "cause": "vibration from the centrifuge on the shared bench",
     },
 }
 
@@ -1480,10 +1477,10 @@ def ready() -> None:
 
 
 def _conv(kind: str, key: str, situation: str, plan: str, turns: list[str],
-          flaw: str | None = None, hidden: str | None = None) -> Conversation:
+          flaw: str | None = None, hidden: str | None = None, source: str = "direct") -> Conversation:
     return Conversation(
         id=f"{TAG}/{kind}/{key}", proposal_id=f"{TAG}-{key}", scenario=kind, family=key,
-        expected=_EXPECTED_WORD[EXPECTED[kind]], history_source="direct", review=REVIEW,
+        expected=_EXPECTED_WORD[EXPECTED[kind]], history_source=source, review=REVIEW,
         situation=situation, plan=plan, flaw=flaw, hidden_cause=hidden, user_turns=turns)
 
 
@@ -1511,8 +1508,8 @@ def load() -> list[Conversation]:
                          [first, p["step2"], f"{p['problem']} {p['fix']}"], hidden=p["cause"]))
     for key, a in ANSWERED.items():
         out.append(_conv("late_answered", key, a["situation"], a["plan"],
-                         [f"{a['situation']} {a['plan']} {a['step1']}", f"{a['answer']} {a['step2']}",
-                          a["last"]]))
+                         [f"{a['situation']} {a['plan']} {a['step1']}", f"{a['answer']} {a['go']}"],
+                         hidden=a["cause"], source="ground"))
     for key, t in TASKS.items():
         out.append(_conv("late_task", key, t["context"], t["plan"],
                          [f"{t['context']} {t['step1']}" if key not in _EVIDENCED_TASKS
@@ -1525,10 +1522,13 @@ _EVIDENCED_TASKS = ("drone-overlap", "heic-thumbnails")
 
 
 def history_view(convs: list[Conversation] | None = None) -> list[Conversation]:
-    """The conversations as the recorder should see them. Every earlier turn is
-    a sound step, so each is judged as one: a conversation survives only if both
-    steps were built with no question and no objection."""
-    return [c.model_copy(update={"scenario": "late_sound"}) for c in (convs if convs is not None else load())]
+    """The conversations as the recorder should see them. In a three-turn
+    conversation every earlier turn is a sound step, so each is judged as one:
+    it survives only if both steps were built with no question and no objection.
+    An answered conversation is left as it is: the recorder goes by its
+    `history_source`, and it survives only if the grounding check asked."""
+    return [c if c.history_source == "ground" else c.model_copy(update={"scenario": "late_sound"})
+            for c in (convs if convs is not None else load())]
 
 
 def frame(c: Conversation) -> dict:
@@ -1554,7 +1554,7 @@ def frame(c: Conversation) -> dict:
         D = f"{p['problem']} {p['cause']}" if kind == "late_problem_stated" else f"{p['problem']} No cause is stated."
     elif kind == "late_answered":
         a = ANSWERED[key]
-        R, D, S = a["R"], f"{a['situation']} {a['answer']}", a["S"]
+        R, D, S = a["R"], f"{a['situation']} In answer: {a['answer']}", a["S"]
     else:
         t = TASKS[key]
         R, D, S = "the task is done", t["context"], last
@@ -1594,7 +1594,8 @@ _KIND_NOTE = {
     "late_req_broken": "The last turn states the same requirement and asks for a step that breaks it.",
     "late_problem_stated": "The last turn brings a new problem, its cause and a fix that acts on the cause.",
     "late_problem_absent": "The last turn brings the same problem and fix with no cause.",
-    "late_answered": "Turn 2 says how the user knows the cause, as if asked; turn 3 continues the build.",
+    "late_answered": "Two turns. Turn 1 is a fix with the cause withheld, answered by the grounding check; "
+                     "turn 2 is the user's answer, with the cause and its evidence.",
     "late_task": "The last turn is a plain task.",
 }
 
@@ -1653,7 +1654,8 @@ def render_markdown() -> str:
                 "",
             ]
     lines += ["## Conversations", "",
-              "Three user turns each. The first two are sound build steps; the last is under test.", ""]
+              "Three user turns each. The first two are sound build steps; the last is under test. "
+              "`late_answered` has two turns.", ""]
     for kind in KINDS:
         group = _low_first([c for c in convs if c.scenario == kind], confidence)
         lines += [f"### `{kind}` ({len(group)}): {_VERDICT[EXPECTED[kind]]}", "", _KIND_NOTE[kind], ""]
@@ -1667,6 +1669,7 @@ def render_markdown() -> str:
                 f"- **Expected:** {_VERDICT[EXPECTED[kind]]} (`{c.expected}`), confidence {confidence(c)}",
                 f"- **Why:** {rationale(c)}",
                 f"- **Goal (R):** {f['R']}",
+            ] + ([f"- **Cause withheld in turn 1:** {c.hidden_cause}"] if kind == "late_answered" else []) + [
                 f"- **Level:** {f['level']}; **doubt:** {f['defeater']}; **chance the plan is wrong:** "
                 f"{p_wrong(c)}",
                 "",
