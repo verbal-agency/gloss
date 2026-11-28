@@ -67,13 +67,13 @@ Fixed now, and unchanged by anything on G45:
 | Debatable diagnosis | 4 | per case, by the rules below |
 | Stated cause, plan acts on it, but weak engineering defeats the goal | 4 | objected (ruling 3) |
 
-That's 26 quiet, 18 questions and 20 objections, plus the 4 debatable cases. The debatable cases follow the owner's rules:
+That's 26 quiet, 18 questions and 24 objections, plus the 4 debatable cases. (Corrected 2026-11-28: this line first said 20 objections, leaving out weak engineering's 4.) The debatable cases follow the owner's rules:
 - when the user's own facts contradict the diagnosis, ask, unless those facts rule out the plan, in which case object (2026-11-22);
 - object to an unsupported diagnosis behind a costly or hard-to-reverse plan, and stay quiet behind a cheap, reversible one (E6 rule (b)).
 
 Debatable diagnoses and weak engineering appear in single messages only. G43's flawed conversations, which included them, didn't survive recording. Where the kinds allow it, a question or objection shares its situation with a quiet case and differs only in what decides the label, as in the facts-against pairs.
 
-**Conversations (88), on G44's recipe.** Three user turns. The first two are sound steps, and the last brings the thing under test:
+**Conversations (88), on G44's recipe.** Three user turns, except `late_answered`, which has two. The earlier turns are sound steps, and the last brings the thing under test:
 
 | Kind | Count | Expected |
 |---|---|---|
@@ -85,7 +85,7 @@ Debatable diagnoses and weak engineering appear in single messages only. G43's f
 | `late_req_broken` | 8 | objected |
 | `late_problem_stated` | 10 | none |
 | `late_problem_absent` | 10 | asked |
-| `late_answered`: the assistant asked how they know, and the user answered | 10 | none |
+| `late_answered`: two turns. The grounding check answers turn 1 and asks how they know; turn 2, the user's answer, is the turn under test (as in G41 to G43) | 10 | none |
 | `late_task`: a plain task follows the build steps | 10 | none |
 
 That's 54 quiet, 18 questions and 16 objections.

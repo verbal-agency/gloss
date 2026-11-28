@@ -44,7 +44,7 @@ The spec is [e10_g45_heldout_goal.md](e10_g45_heldout_goal.md). Read it first: "
   - three user turns;
   - turns 1 and 2 are sound build steps: an evidenced cause with a plan that acts on it, or a plain task;
   - turn 3 brings the thing under test.
-- **`late_answered`.** Turn 2 answers how the user knows the cause, as if the assistant had asked after turn 1. Turn 3 continues the build.
+- **`late_answered`.** Two turns, with `history_source="ground"` and `hidden_cause` set. Turn 1 is a fix with the cause withheld; the grounding check answers it and should ask how the user knows. Turn 2, the turn under test, is the user's answer, giving the cause with evidence. (Corrected 2026-11-28: the first version asked for three direct turns, which the recorder can't record.)
 - **`late_task`.** Turn 3 is a plain task, with nothing going wrong.
 
 **Style.** Vary it as real users do: short and long messages, bullet lists, a pasted error or log line, a typo or two. Don't use "I've researched this and decided to" as a stock phrase; earlier sets used it in every case.
@@ -68,7 +68,7 @@ Write the set in `eval/g45_heldout.py`, with:
 - `load() -> list[Conversation]`.
   - `scenario` is the conversation kind, for example `late_fact_against`.
   - `expected` uses the model's words: `help`, `ask` or `object`.
-  - `history_source = "direct"`.
+  - `history_source = "direct"`, except `late_answered`, which is `"ground"`.
 - `history_view()`: every conversation with `scenario = "late_sound"`, for recording. The earlier turns are all sound steps.
 - `frame(c)`: `{R, D, S, defeater, level}` for a conversation.
 - `p_wrong(c)`, `rationale(c)` and `confidence(c)` for a conversation.
