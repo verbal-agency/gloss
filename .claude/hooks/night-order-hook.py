@@ -218,27 +218,46 @@ def the_turn(payload):
     return turn
 
 
-def project_root(payload):
-    """The repo's top folder: the nearest one at or above the session's folder that has a .git."""
-    start = os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd()
-    folder = os.path.abspath(start)
+def git_root(folder):
+    """The top of the repo a folder is in: the nearest folder at or above it that has a .git. None outside one."""
+    folder = os.path.abspath(folder)
     while True:
         if os.path.exists(os.path.join(folder, ".git")):
             return folder
         parent = os.path.dirname(folder)
         if parent == folder:
-            return os.path.abspath(start)
+            return None
         folder = parent
+
+
+def project_root(payload):
+    """The repo the turn works in (G29): the one the turn's folder is in, since a session started above several
+    repos, or in one, can work in another; else the session's own repo; else the session's folder."""
+    session = os.environ.get("CLAUDE_PROJECT_DIR")
+    starts = [f for f in (payload.get("cwd"), session) if f] or [os.getcwd()]
+    for start in starts:
+        root = git_root(start)
+        if root:
+            return root
+    return os.path.abspath(session or starts[0])
+
+
+def _not_ignored(root):
+    """The project files git doesn't ignore (tracked, or new and not ignored), or None outside a repo."""
+    named = [n for n in NAMED_FILES if not n.endswith(".md")]
+    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md", *named)
+    return None if listed is None else {p for p in listed.split("\0") if p}
 
 
 def project_files(root, private=()):
     """{path under the root: text} for the project's README, instructions, plans and other Markdown, but
-    for the files the repo keeps private."""
-    names = [n for n in NAMED_FILES if os.path.isfile(os.path.join(root, n)) and not is_private(n, private)]
+    for the files the repo keeps private and those git ignores (G29: local notes went out)."""
+    kept = _not_ignored(root)
+    names = [n for n in NAMED_FILES if os.path.isfile(os.path.join(root, n)) and not is_private(n, private) and (kept is None or n in kept)]
     for pattern in DOC_PATTERNS:
         for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True)):
             name = os.path.relpath(path, root).replace(os.sep, "/")
-            if os.path.isfile(path) and name not in names and not is_private(name, private):
+            if os.path.isfile(path) and name not in names and not is_private(name, private) and (kept is None or name in kept):
                 names.append(name)
     files, size = {}, 0
     for name in names[:MAX_FILES]:
@@ -668,11 +687,13 @@ PATTERNS = [
 ]
 _NOT_ALREADY = r"(?!\[REDACTED)"
 KEEP_PREFIX = [
-    ("url_password", re.compile(rf"(?P<prefix>\b[a-z][a-z0-9+.\-]*://[^/\s:@]+:){_NOT_ALREADY}(?P<secret>[^/\s@]+)(?=@)", re.I)),
+    ("url_password", re.compile(rf"(?P<prefix>(?<![a-z0-9+.\-])[a-z][a-z0-9+.\-]{{0,30}}://[^/\s:@]*:){_NOT_ALREADY}(?P<secret>[^/\s@]+)(?=@)", re.I)),
     ("bearer_token", re.compile(rf"(?P<prefix>\bBearer[ \t]+){_NOT_ALREADY}(?P<secret>[A-Za-z0-9._\-~+/]{{20,}}=*)", re.I)),
     ("assigned_secret", re.compile(
-        r"(?P<prefix>\b[A-Za-z_][A-Za-z0-9_]*(?:api_?key|secret_?key|access_?key|private_?key|token|secret|password|passwd)"
-        rf"[\"']?[ \t]*[=:][ \t]*[\"']?){_NOT_ALREADY}(?P<secret>[^\s\"',;]{{8,}})", re.I)),
+        r"(?P<prefix>\b[A-Za-z0-9_]*(?:api_?key|secret_?key|access_?key|private_?key|token|secret|password|passwd)"
+        rf"[\"']?[ \t]*[=:][ \t]*[\"']?){_NOT_ALREADY}(?P<secret>[^\s\"',;]{{4,}})", re.I)),
+    ("env_password", re.compile(rf"(?P<prefix>\b(?!(?:OLD)?PWD\b)(?:[A-Z0-9_]+(?:PASS|PWD)|PASS(?=[\"']?[ \t]*=))[\"']?[ \t]*[=:][ \t]*[\"']?)"
+                                 rf"{_NOT_ALREADY}(?P<secret>[^\s\"',;]{{4,}})")),
 ]
 
 
@@ -699,6 +720,91 @@ def settings(root):
         return {"send": False, "private": PRIVATE, "redact": [], "unreadable": True}
 
 
+def settings_for(folder):
+    """The settings that apply in a folder (G29): every `.claude/night-order.json` from the folder up to the top of
+    its repo, so a subfolder can keep more private or send nothing (outside a repo, the folder's own). Any that says
+    not to send, or can't be read, wins; private files and secret patterns add up."""
+    folder = os.path.abspath(folder)
+    root, chain = git_root(folder), [folder]
+    while root and chain[-1] != root and os.path.dirname(chain[-1]) != chain[-1]:
+        chain.append(os.path.dirname(chain[-1]))
+    return _combined([settings(f) for f in chain])
+
+
+def _combined(layers):
+    out = {"send": all(layer["send"] for layer in layers), "private": PRIVATE, "redact": []}
+    for layer in layers:
+        out["private"] += tuple(p for p in layer["private"] if p not in out["private"])
+        out["redact"] += [r for r in layer["redact"] if r.pattern not in {x.pattern for x in out["redact"]}]
+        if layer.get("unreadable"):
+            out["unreadable"] = True
+    return out
+
+
+def turn_settings(payload):
+    """What applies to a turn: the session's folder's settings, the turn's folder's (it may have moved into another
+    repo), and the user's own in `~/.claude/night-order.json`, which can switch every session off."""
+    folders = [os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd"), os.path.expanduser("~")]
+    layers, seen = [], set()
+    for folder in folders:
+        if folder and os.path.abspath(folder) not in seen:
+            seen.add(os.path.abspath(folder))
+            layers.append(settings_for(folder) if folder != folders[-1] else settings(folder))
+    return _combined(layers)
+
+
+class Privacy:
+    """Which files' contents never leave (G29), each file judged by its own repo's settings, from its folder up: a
+    session working above several repos keeps each one's private files, and a repo that sends nothing keeps all of
+    its files private. The turn's own patterns (the defaults among them) apply to every path, as before."""
+
+    def __init__(self, folder, rules):
+        self.folder = os.path.abspath(folder)
+        self.patterns = rules["private"]
+        self.root = git_root(self.folder) or self.folder
+        self._rules, self._seen = {}, {}
+
+    def covers(self, path):
+        key = str(path)
+        if key not in self._seen:  # a search's output names the same file on every line
+            self._seen[key] = self._covers(key)
+        return self._seen[key]
+
+    def _covers(self, path):
+        if is_private(path, self.patterns):
+            return True
+        name = os.path.expanduser(path)
+        tries = [name] if os.path.isabs(name) else [os.path.join(self.folder, name), os.path.join(self.root, name)]
+        full = os.path.normpath(next((t for t in tries if os.path.exists(t)), tries[0]))
+        where = full if os.path.isdir(full) else os.path.dirname(full)
+        while where and not os.path.isdir(where) and os.path.dirname(where) != where:
+            where = os.path.dirname(where)  # a name that isn't a file yet is judged by the folder it would be in
+        if where not in self._rules:
+            root = git_root(where)
+            self._rules[where] = (root, settings_for(where) if root else None)
+        root, rules = self._rules[where]
+        if root is None:
+            return False
+        return not rules["send"] or is_private(os.path.relpath(full, root), rules["private"])
+
+
+def repo_hook_runs(folder):
+    """Whether a session's own folder registers Night Order's hook itself: then the copy installed for every session
+    (`--everywhere`) leaves the turn to it, so it isn't sent twice."""
+    if not folder:
+        return False
+    try:
+        with open(os.path.join(folder, ".claude", "settings.json"), encoding="utf-8") as fh:
+            registered = "night-order-hook.py" in fh.read()
+    except OSError:
+        return False
+    return registered and any(os.path.isfile(os.path.join(folder, p)) for p in REPO_HOOKS)
+
+
+REPO_HOOKS = (os.path.join(".claude", "hooks", "night-order-hook.py"), os.path.join("connectors", "claude_code", "night-order-hook.py"))
+EVERYWHERE = "--everywhere"
+
+
 def _own_patterns(raw):
     """A repo's own private patterns, each also covering what's inside a folder of that name (`customers`)."""
     out = []
@@ -718,15 +824,18 @@ def _matcher(private):
     """One regular expression for a list of private patterns, made once."""
     key = tuple(private)
     if key not in _matchers:
-        _matchers[key] = re.compile("|".join(f"(?:{fnmatch.translate(p)})" for p in key))
+        _matchers[key] = re.compile("|".join(f"(?:{fnmatch.translate(p)})" for p in key), re.I)
     return _matchers[key]
 
 
 def is_private(path, private):
     """Whether a path (under the repo's top, or anywhere) is one of the private files: a pattern matches the
-    path's end, so `.env` covers `app/.env` and `.aws/*` covers `/home/me/.aws/credentials`."""
+    path's end, so `.env` covers `app/.env` and `.aws/*` covers `/home/me/.aws/credentials`. Given a `Privacy`, the
+    path is also judged by its own repo's settings."""
     if not path or not private:
         return False
+    if isinstance(private, Privacy):
+        return private.covers(path)
     parts = [p for p in str(path).replace("\\", "/").split("/") if p and p != "."]
     rx = _matcher(private)
     return any(rx.match("/".join(parts[i:])) for i in range(len(parts)))
@@ -757,24 +866,81 @@ def split_heredocs(command):
     return parts
 
 
-def _paths_in(command):
+def _shell_words(shell):
+    """A command's words with the shell's operators apart from them: `cat .env|grep PASS` is cat, .env, |, grep,
+    PASS (G29: a name touching an operator was missed)."""
+    try:
+        lexer = shlex.shlex(shell, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return [w for w in re.split(r"[\s|&;<>()]+", shell) if w]
+
+
+def _paths_in(command, cwd=None):
     """What a command could name as a file: its shell words and their parts after `=` or `:`, and any quoted
     string without spaces, here-documents included (`open('.env')`). A here-document's other text is what the
-    command writes or runs, not a name."""
+    command writes or runs, not a name. After a `cd`, a word is also taken under that folder; given the folder
+    the command ran in, a glob (`cat .e*`) names whatever it matches there."""
     parts = split_heredocs(command)
     shell = "\n".join(text for body, text in parts if not body)
-    try:
-        words = shlex.split(shell, posix=True)
-    except ValueError:
-        words = shell.split()
-    found = []
-    for word in words:
-        for piece in [word] + re.split(r"[=:]", word):
+    words = _shell_words(shell)
+    found, here = {}, None
+    for n, word in enumerate(words):
+        if word in ("cd", "pushd") and n + 1 < len(words):
+            to = words[n + 1]
+            here = os.path.normpath(os.path.join(here, to)) if here and not os.path.isabs(to) else to
+            continue
+        for piece in {word, *re.split(r"[=:]", word)}:
             piece = piece.strip("<>|&;()'\"")
             if piece and not piece.startswith("-"):
-                found.append(piece)
-    found.extend(m.group(2) for m in _QUOTED_NAME.finditer(command))
-    return found
+                found[piece] = None
+                if here and not os.path.isabs(piece):
+                    found[os.path.join(here, piece)] = None
+    for m in _QUOTED_NAME.finditer(command):
+        found[m.group(2)] = None
+    if cwd:
+        for piece in [p for p in found if _GLOB.search(p)]:
+            for match in sorted(glob.glob(piece if os.path.isabs(piece) else os.path.join(cwd, piece)))[:GLOB_MATCHES]:
+                found[match] = None
+    return list(found)
+
+
+GLOB_MATCHES = 200
+# A file of each kind the private defaults name, and files most repos have: a search's file filter (Grep's `glob`)
+# that matches the first and none of the second is aimed at private files. A broad one (`*.json`, `.*`) isn't: its
+# output names each file on each line, and those lines are left out by name.
+_PRIVATE_SAMPLES = (".env", ".env.local", "app.env", "server.pem", "server.key", "cert.p12", "id_rsa", "id_ed25519", ".netrc",
+                    ".npmrc", ".pypirc", "prod.tfstate", "credentials.json", "gcp-credentials.json", "service-account.json")
+_ORDINARY_NAMES = ("package.json", "tsconfig.json", "README.md", "main.py", "index.ts", "app.js", "Makefile", "Dockerfile",
+                   ".gitignore", "go.mod", "config.yaml", "notes.txt")
+
+
+_GLOB = re.compile(r"[*?[]")
+
+
+def _aimed_at_private(pattern, private):
+    """Whether a file pattern (`.e*`, `*.env`, `secrets/*`) is aimed at private files: it names them, or matches a
+    private kind of file and no ordinary one."""
+    if is_private(pattern, private.patterns if isinstance(private, Privacy) else private):
+        return True
+    name = pattern.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return any(fnmatch.fnmatchcase(s, name) for s in _PRIVATE_SAMPLES) and not any(fnmatch.fnmatchcase(o.lower(), name) for o in _ORDINARY_NAMES)
+
+
+def _private_filter(tool_input, private, cwd):
+    """Whether a search's file filter is aimed at private files (G29), or matches a private file at the top of where
+    the search looks."""
+    pattern = tool_input.get("glob")
+    if not isinstance(pattern, str) or not pattern.strip():
+        return False
+    pattern = pattern.strip()
+    if _aimed_at_private(pattern, private):
+        return True
+    where = tool_input.get("path") if isinstance(tool_input.get("path"), str) else cwd
+    if not where or not os.path.isdir(where):
+        return False
+    return any(is_private(p, private) for p in sorted(glob.glob(os.path.join(where, pattern)))[:GLOB_MATCHES])
 
 
 def private_call(name, tool_input, private):
@@ -783,8 +949,14 @@ def private_call(name, tool_input, private):
         return False
     if any(is_private(tool_input.get(field), private) for field in FILE_FIELDS):
         return True
+    cwd = private.folder if isinstance(private, Privacy) else None
+    if _private_filter(tool_input, private, cwd):
+        return True
     command = tool_input.get("command")
-    return isinstance(command, str) and any(is_private(p, private) for p in _paths_in(command))
+    if not isinstance(command, str):
+        return False
+    pieces = _paths_in(command, cwd)
+    return any(is_private(p, private) or (_GLOB.search(p) and _aimed_at_private(p, private)) for p in pieces)
 
 
 def quiet(command):
@@ -807,12 +979,15 @@ def _left_out(content):
 
 _DIFF_LINE = (" ", "+", "-", "@@", "\\", "index ", "new file mode", "deleted file mode", "old mode", "new mode",
               "similarity index", "dissimilarity index", "rename from", "rename to", "copy from", "copy to", "Binary files")
-_LABEL = re.compile(r":|-\d+-")
+_LABEL = re.compile(r":|-")
 
 
 def _labelled(line, private):
-    """Whether a line of output says it came from a private file: a search's `path:3:…`, `path-3-…` or `path:…`."""
-    head = line.strip().split(" ", 1)[0]
+    """Whether a line of output says it came from a private file: a search's `path:3:…`, `path-3-…`, `path:…` or
+    `path-…` (context lines without numbers, G29). A path can hold spaces (`/Users/me/My Projects/.env:2:…`), so a
+    line that starts like one is read to its first 300 characters."""
+    text = line.strip()
+    head = text[:300] if text.startswith(("/", "~/", "./", "../")) else text.split(" ", 1)[0]
     return any(m.start() and is_private(head[: m.start()], private) for m in _LABEL.finditer(head))
 
 
@@ -1513,12 +1688,15 @@ def main():
     url = os.environ.get("CALLMEIF_URL", "").strip().rstrip("/")
     if not url:
         return
+    if EVERYWHERE in sys.argv[1:] and repo_hook_runs(os.environ.get("CLAUDE_PROJECT_DIR")):
+        return  # installed for every session, and this session's own repo runs it itself
     payload = json.load(sys.stdin)
     if not isinstance(payload, dict):
         return
-    rules = settings(project_root(payload))
+    rules = turn_settings(payload)
     if not rules["send"]:
-        return  # this repo sends nothing, not even that a prompt came
+        return  # this repo (or folder, or you, in ~/.claude) sends nothing, not even that a prompt came
+    private = Privacy(payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), rules)
     if payload.get("hook_event_name") == "UserPromptSubmit":
         note_prompt(url, payload)
         return
@@ -1538,7 +1716,7 @@ def main():
         try:
             turn = the_turn(payload)
             if turn:
-                turn["entries"] = privatize(turn.get("entries") or [], rules["private"])
+                turn["entries"] = privatize(turn.get("entries") or [], private)
                 payload["turn"] = turn
         except Exception:  # the payload alone still makes a card, without its tool calls
             pass
@@ -1547,7 +1725,7 @@ def main():
         if os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID"):
             payload["remote_session_id"] = os.environ["CLAUDE_CODE_REMOTE_SESSION_ID"]
         try:
-            project, stamp = the_project(payload, url, rules["private"])
+            project, stamp = the_project(payload, url, private)
             if project:
                 payload["project"] = project
         except Exception:
@@ -1556,7 +1734,7 @@ def main():
             try:
                 changes = turn_changes(start)
                 if changes is not None:
-                    changes["files"] = [f for f in changes.get("files") or [] if not is_private(f.get("path"), rules["private"])]
+                    changes["files"] = [f for f in changes.get("files") or [] if not is_private(f.get("path"), private)]
                     payload["code_changes"] = changes
             except Exception:  # noqa: BLE001 - the card goes without its code changes
                 pass
