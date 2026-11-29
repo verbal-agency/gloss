@@ -692,8 +692,8 @@ KEEP_PREFIX = [
     ("assigned_secret", re.compile(
         r"(?P<prefix>\b[A-Za-z0-9_]*(?:api_?key|secret_?key|access_?key|private_?key|token|secret|password|passwd)"
         rf"[\"']?[ \t]*[=:][ \t]*[\"']?){_NOT_ALREADY}(?P<secret>[^\s\"',;]{{4,}})", re.I)),
-    ("env_password", re.compile(rf"(?P<prefix>\b(?!(?:OLD)?PWD\b)(?:[A-Z0-9_]+(?:PASS|PWD)|PASS(?=[\"']?[ \t]*=))[\"']?[ \t]*[=:][ \t]*[\"']?)"
-                                 rf"{_NOT_ALREADY}(?P<secret>[^\s\"',;]{{4,}})")),
+    ("env_password", re.compile(rf"(?P<prefix>\b(?!(?:OLD)?PWD\b)(?:[A-Z0-9_]+(?:PASS|PWD)|PASS(?=[\"']?[ \t]*=)|[a-z0-9_]*[a-z0-9]_p(?:ass|wd)"
+                                 rf"|pass(?=[\"']?[ \t]*=))[\"']?[ \t]*[=:][ \t]*[\"']?){_NOT_ALREADY}(?P<secret>[^\s\"',;]{{4,}})")),
 ]
 
 
@@ -877,11 +877,13 @@ def _shell_words(shell):
         return [w for w in re.split(r"[\s|&;<>()]+", shell) if w]
 
 
-def _paths_in(command, cwd=None):
+def _paths_in(command, folders=None):
     """What a command could name as a file: its shell words and their parts after `=` or `:`, and any quoted
     string without spaces, here-documents included (`open('.env')`). A here-document's other text is what the
-    command writes or runs, not a name. After a `cd`, a word is also taken under that folder; given the folder
-    the command ran in, a glob (`cat .e*`) names whatever it matches there."""
+    command writes or runs, not a name. After a `cd`, a word is also taken under that folder. Given the folders
+    the command may have run in, a relative name is also taken under each, and a glob (`cat .e*`) names whatever
+    it matches there."""
+    folders = [folders] if isinstance(folders, str) else [f for f in folders or [] if f]
     parts = split_heredocs(command)
     shell = "\n".join(text for body, text in parts if not body)
     words = _shell_words(shell)
@@ -897,13 +899,73 @@ def _paths_in(command, cwd=None):
                 found[piece] = None
                 if here and not os.path.isabs(piece):
                     found[os.path.join(here, piece)] = None
-    for m in _QUOTED_NAME.finditer(command):
-        found[m.group(2)] = None
-    if cwd:
-        for piece in [p for p in found if _GLOB.search(p)]:
-            for match in sorted(glob.glob(piece if os.path.isabs(piece) else os.path.join(cwd, piece)))[:GLOB_MATCHES]:
+    quoted = [m.group(2) for m in _QUOTED_NAME.finditer(command)]
+    for name in quoted:
+        found[name] = None
+    for folder in folders:
+        for piece in _under(words, folder):
+            found[piece] = None
+        for name in quoted:  # a script's own `open('…')`: from the folder it was started in
+            if not os.path.isabs(name) and not name.startswith("~"):
+                found[os.path.normpath(os.path.join(folder, name))] = None
+    for piece in [p for p in found if _GLOB.search(p)]:
+        for folder in (folders if not os.path.isabs(piece) else [""]):
+            for match in sorted(glob.glob(os.path.join(folder, piece) if folder else piece))[:GLOB_MATCHES]:
                 found[match] = None
     return list(found)
+
+
+_OPERATOR = set("()|&;<>")
+
+
+def _under(words, folder):
+    """Each word of a command taken under the folder the shell is in when it gets there: `folder`, then wherever a
+    `cd` moves it, and back where it was after a subshell. `cd -` and a folder a variable names aren't followed."""
+    out, current, stack, skip = [], folder, [], False
+    for n, word in enumerate(words):
+        if set(word) <= _OPERATOR:
+            for ch in word:
+                if ch == "(":
+                    stack.append(current)
+                elif ch == ")" and stack:
+                    current = stack.pop()
+            continue
+        if skip:
+            skip = False
+            continue
+        if word in ("cd", "pushd"):
+            named = n + 1 < len(words) and not set(words[n + 1]) <= _OPERATOR
+            to, skip = (words[n + 1] if named else "~"), named  # the folder is no file name of its own
+            if to != "-" and "$" not in to:
+                current = os.path.normpath(os.path.join(current, os.path.expanduser(to)))
+            continue
+        for piece in {word, *re.split(r"[=:]", word)}:
+            piece = piece.strip("<>|&;()'\"")
+            if piece and not piece.startswith(("-", "~")) and "$" not in piece:
+                out.append(os.path.normpath(os.path.join(current, piece)))
+    return out
+
+
+def _moved_to(command, start):
+    """The folder a command leaves the shell in, as far as its own words say: each `cd` outside a subshell, in
+    order, from `start`. None when it doesn't move. Claude Code keeps that folder for the next call (G29), so a
+    name in a later command can be under it."""
+    parts = split_heredocs(command)
+    words = _shell_words("\n".join(text for body, text in parts if not body))
+    depth, here = 0, None
+    for n, word in enumerate(words):
+        if set(word) <= _OPERATOR:
+            depth = max(0, depth + word.count("(") - word.count(")"))
+            continue
+        if word not in ("cd", "pushd") or depth:
+            continue
+        to = words[n + 1] if n + 1 < len(words) and not set(words[n + 1]) <= _OPERATOR else "~"
+        if to == "-" or "$" in to:
+            continue  # the folder before, or one a variable names: not known from the words
+        to = os.path.expanduser(to)
+        base = here or start
+        here = os.path.normpath(to if os.path.isabs(to) or not base else os.path.join(base, to))
+    return here
 
 
 GLOB_MATCHES = 200
@@ -928,7 +990,7 @@ def _aimed_at_private(pattern, private):
     return any(fnmatch.fnmatchcase(s, name) for s in _PRIVATE_SAMPLES) and not any(fnmatch.fnmatchcase(o.lower(), name) for o in _ORDINARY_NAMES)
 
 
-def _private_filter(tool_input, private, cwd):
+def _private_filter(tool_input, private, cwd=None):
     """Whether a search's file filter is aimed at private files (G29), or matches a private file at the top of where
     the search looks."""
     pattern = tool_input.get("glob")
@@ -943,19 +1005,27 @@ def _private_filter(tool_input, private, cwd):
     return any(is_private(p, private) for p in sorted(glob.glob(os.path.join(where, pattern)))[:GLOB_MATCHES])
 
 
-def private_call(name, tool_input, private):
-    """Whether a tool call touched a private file: a file tool given one, or a command naming one."""
+def private_call(name, tool_input, private, folders=None):
+    """Whether a tool call touched a private file: a file tool given one, or a command naming one. `folders` are
+    where the call may have run (the folder its transcript entry records, and where earlier calls' `cd`s left the
+    shell); a relative name or a glob is read in each, and in the session's folder."""
     if not isinstance(tool_input, dict):
         return False
-    if any(is_private(tool_input.get(field), private) for field in FILE_FIELDS):
-        return True
-    cwd = private.folder if isinstance(private, Privacy) else None
-    if _private_filter(tool_input, private, cwd):
+    here = [f for f in folders or [] if f]
+    if isinstance(private, Privacy) and private.folder not in here:
+        here.append(private.folder)
+    for field in FILE_FIELDS:
+        value = tool_input.get(field)
+        if is_private(value, private):
+            return True
+        if isinstance(value, str) and value and not os.path.isabs(value) and any(is_private(os.path.join(f, value), private) for f in here):
+            return True
+    if any(_private_filter(tool_input, private, f) for f in here or [None]):
         return True
     command = tool_input.get("command")
     if not isinstance(command, str):
         return False
-    pieces = _paths_in(command, cwd)
+    pieces = _paths_in(command, here)
     return any(is_private(p, private) or (_GLOB.search(p) and _aimed_at_private(p, private)) for p in pieces)
 
 
@@ -1015,15 +1085,22 @@ def _private_lines(text, private):
 def privatize(entries, private):
     """The turn's entries with private files' contents left out: what a call wrote to one, the output of a call
     that touched one, and what other output printed from one under its name."""
-    touched, out = set(), []
+    touched, out, moved = set(), [], None
     for entry in entries:
         message = entry.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("content"), list):
             out.append(entry)
             continue
+        # Where this entry's calls ran: the folder Claude Code recorded with it, which follows a `cd` an earlier call
+        # made, and the folder those `cd`s name, for a transcript that doesn't record one (G29).
+        recorded = entry.get("cwd") if isinstance(entry.get("cwd"), str) else None
+        folders = list(dict.fromkeys(f for f in (recorded, moved) if f))
         blocks = []
         for block in message["content"]:
-            if isinstance(block, dict) and block.get("type") == "tool_use" and private_call(block.get("name"), block.get("input"), private):
+            if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance((block.get("input") or {}).get("command"), str):
+                start = recorded or moved or (private.folder if isinstance(private, Privacy) else None)
+                moved = _moved_to(block["input"]["command"], start) or moved
+            if isinstance(block, dict) and block.get("type") == "tool_use" and private_call(block.get("name"), block.get("input"), private, folders):
                 touched.add(block.get("id"))
                 tool_input = dict(block.get("input") or {})
                 for field in WRITTEN_FIELDS:
