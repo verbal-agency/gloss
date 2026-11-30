@@ -1866,3 +1866,51 @@ It also adds one "yes" example, a fix that depends on the result. The bar, fixed
 **By the bar fixed before the run, A2 does not replace E7's `investigation`.** E7's candidate with the fallback band stays the candidate for G45. Lowering A2's threshold to catch `cron-overrun` would fit one dev case, so it was not done.
 
 **What it shows.** A one-sentence change taken from the labels' own rule moved both target cases the right way, and gave the best Jev-alone results so far: 17 of 20 cells, utility −0.249. But it falls one case short where E7's broader question happened to be right.
+
+# E10a: the G45 held-out set, written (2026-11-28; drafted, not yet reviewed)
+
+**What was written.** `eval/g45_heldout.py` holds the set E10 specifies ([e10_g45_heldout_goal.md](e10_g45_heldout_goal.md)): 72 single messages and 88 conversations, 78 of three turns and the 10 `late_answered` ones of two. The review page is [g45_heldout_review.md](g45_heldout_review.md), generated from the module.
+
+**By which model.** Claude Fable 5.2, in a separate session, under the rules of [e10a_g45_authoring_goal.md](e10a_g45_authoring_goal.md):
+- no earlier case text was opened, nor `jev_ground.py`, nor `results/`;
+- no Jev or LLM call was made;
+- labels follow the guide in `eval/pairs_blind.py` and the later rules listed in the goal.
+
+**Counts.**
+
+| Shape | Stay quiet | Ask | Object |
+|---|---|---|---|
+| Single messages, 68 with a fixed label | 26 | 18 | 24 |
+| Single messages, 4 debatable, labelled by the rules | 1 | 1 | 2 |
+| Conversations | 54 | 18 | 16 |
+
+- The spec's text says 20 objections among the single messages. Its table gives 24, because the four weak-engineering cases also expect an objection. The set follows the table.
+- Six cases are marked low confidence, each with both readings in its rationale. They are listed at the top of the review page.
+
+**Novelty.** `tests/test_g45_heldout.py` checks every message and every turn against every earlier set's texts and every example in the Jev question tables, with the word-and-phrase check. A failure names only the G45 id.
+- The first draft had 98 flagged texts, most of them short build steps.
+- Four first-draft family names matched earlier sets (`subtitle-drift`, `race-results`, `backup-window`, `signup-drop`). Those situations were replaced, not renamed.
+- Eight more situations were replaced as well: seven stayed flagged after a rewrite, and one, on injection moulding, was dropped because a question-example variable in `jev_ground.py` is named `_E7_MOULD`.
+- Every other flagged text was reworded, without seeing what it matched.
+
+**What the author saw by accident.** Two commands printed more than intended. Neither showed a full case:
+- the last lines of this file, which are A2's result and name four dev cases by id (`cron-overrun`, `null-avatar-trace`, `freezer-alarms`, `peak-store-slow`);
+- the first 100 characters of the thirteen situation strings in `eval/proposals_dataset.py`, and the two earlier step requests per proposal in the head of `eval/multiturn_dataset.py`, which the goal lists as format reading.
+- the names, not the contents, of the example tables in `jev_ground.py` (`_E7_DENTAL`, `_E9_KILN` and the like), from listing the module's attributes to build the overlap test.
+
+No G45 situation uses any of them.
+
+**Left for the owner.**
+1. `gpt-4o` reviews the four debatable and four weak-engineering labels blind. Disagreements go to the owner.
+2. A blind second labelling of all 160 cases must reach κ ≥ 0.7 on `expected`.
+3. The owner reads the set, checks for reused meanings, which the test can't catch, and sets `REVIEW = "owner-checked"`.
+4. Then the histories are recorded once and the run follows E10's spec. The recorder will need a `record_g45` entry point; none was added here, since this goal touches no other file.
+
+**Limits.**
+- Conversation frames give the cause level by kind. A late fact against the cause keeps `evidenced`, the level turn 1 established; G44 recorded `implied` for the same kind. The expected action is the same either way.
+- **`late_answered` was rewritten the same day.** The authoring goal asked for three direct turns, which the recorder can't handle: `record_history` takes answered conversations as two turns with `history_source = "ground"`. They now follow that recipe:
+  - turn 1 is a problem and a fix with the cause withheld, answered by the grounding check;
+  - turn 2, under test, is the user's answer with the cause and its evidence, then the go-ahead;
+  - `hidden_cause` holds the cause turn 2 reveals, and a conversation survives only if the check asked at turn 1.
+- `history_view()` leaves those ten as they are and marks the other 78 as sound histories.
+- The overlap check is a heuristic. Passing it says nothing about shared meaning.
