@@ -15,10 +15,12 @@ card for the turn before is put away while the next one runs. That send doesn't 
 It also notes where the repo stood, and when the turn ends sends what the turn changed: each file, its
 lines added and removed, and the functions, classes or sections the changes sit in, from git. Names and
 counts only, never the code. Git only reads the repo: the snapshots it compares are written through a
-copy of the index into a folder in the temp folder, so the repo's index, objects and refs stay as they were.
+copy of the index into the hook's own folder, so the repo's index, objects and refs stay as they were.
+That folder, `night-order-<your user id>` in the temp folder, is one only you can open; the hook won't use
+one that's someone else's or a link, and keeps nothing then.
 
 A send that fails is tried once more when there's time. One that still fails, and a run cut off before
-it finished, are noted in a small file in the temp folder and reported with the next send that goes
+it finished, are noted in a small file in the hook's own folder and reported with the next send that goes
 out, a prompt's note included, so the server can list the turn as one that never arrived.
 
 Everything it sends is gzip-compressed: the firewall in front of a hosted server (Cloudflare, on Render)
@@ -63,6 +65,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -273,8 +276,41 @@ def project_files(root, private=()):
     return files
 
 
+def hook_dir():
+    """A folder of the hook's own that only you can read or write, for what it keeps between runs: the working-tree
+    snapshots, the state with failed sends and the snapshots it names, the names cache, the sent stamps (G29 step 9).
+    They were in the shared temp folder, where other people on the machine could read the snapshots and write the
+    state the hook deletes folders from. None when the folder isn't safe (someone else's, a link, not a folder):
+    then nothing is kept, and each turn is sent as if it were the first."""
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    top = os.path.join(tempfile.gettempdir(), "night-order" if uid is None else f"night-order-{uid}")
+    try:
+        os.makedirs(top, mode=0o700, exist_ok=True)
+        info = os.lstat(top)
+        if not stat.S_ISDIR(info.st_mode) or (uid is not None and info.st_uid != uid):
+            return None  # a link, a file, or someone else's: never used
+        if info.st_mode & 0o077:
+            os.chmod(top, 0o700)
+    except OSError:
+        return None
+    return top
+
+
+def _kept(name):
+    """A file or folder in the hook's own folder; None without one."""
+    top = hook_dir()
+    return os.path.join(top, name) if top else None
+
+
+def _inside(path, folder):
+    """Whether `path` is under `folder`, once links are followed."""
+    if not (isinstance(path, str) and path and folder):
+        return False
+    return os.path.realpath(path).startswith(os.path.realpath(folder) + os.sep)
+
+
 def stamp_file(root, url):
-    return os.path.join(tempfile.gettempdir(), "night-order-" + hashlib.sha256(f"{root}|{url}".encode()).hexdigest()[:16] + ".sent")
+    return _kept("sent-" + hashlib.sha256(f"{root}|{url}".encode()).hexdigest()[:16])
 
 
 def the_project(payload, url, private=()):
@@ -292,7 +328,7 @@ def the_project(payload, url, private=()):
     try:
         with open(stamp, encoding="utf-8") as fh:
             sent = fh.read().strip()
-    except OSError:
+    except (OSError, TypeError):  # none yet, or no folder to keep one in
         sent = ""
     if sent != digest:
         project["files"] = files
@@ -1133,15 +1169,25 @@ def _strings(value):
             yield from _strings(v)
 
 
-def redact(value, own=(), rules=None):
+REDACT_SECONDS = 6  # redacting a payload; past this nothing of the turn is sent, never a part left unredacted
+
+
+class OutOfTime(Exception):
+    """Redaction ran past its deadline (G29 step 9)."""
+
+
+def redact(value, own=(), rules=None, until=None):
     """Every string in the value with secrets redacted: the server's patterns, gitleaks' rules, then the repo's own.
-    gitleaks' keywords are looked for once, over all of it."""
+    gitleaks' keywords are looked for once, over all of it. Past `until`, a `time.monotonic()` deadline, it raises
+    OutOfTime instead: the turn isn't sent, and the failure goes with the next send."""
+    if until is not None and time.monotonic() > until:
+        raise OutOfTime("redacting the turn ran out of time, so nothing of it was sent")
     if rules is None:
         rules = secret_rules_in("\n".join(_strings(value)).lower())
     if isinstance(value, dict):
-        return {k: redact(v, own, rules) for k, v in value.items()}
+        return {k: redact(v, own, rules, until) for k, v in value.items()}
     if isinstance(value, list):
-        return [redact(v, own, rules) for v in value]
+        return [redact(v, own, rules, until) for v in value]
     if not isinstance(value, str):
         return value
     for kind, pattern in PATTERNS:
@@ -1257,8 +1303,16 @@ def snapshot(root, store):
     return tree or None
 
 
+def snapshots_dir():
+    return _kept("snapshots")
+
+
 def snapshot_store(session):
-    return os.path.join(tempfile.gettempdir(), "night-order-snapshots", hashlib.sha256(str(session).encode()).hexdigest()[:16])
+    folder = snapshots_dir()
+    return os.path.join(folder, hashlib.sha256(str(session).encode()).hexdigest()[:16]) if folder else None
+
+
+_TREE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")  # a git object id, SHA-1 or SHA-256: never an option
 
 
 def start_snapshot(payload):
@@ -1268,6 +1322,8 @@ def start_snapshot(payload):
     if not root:
         return None
     store = snapshot_store(payload.get("session_id"))
+    if not store:
+        return None
     shutil.rmtree(store, ignore_errors=True)  # the session's last snapshot: its turn is over
     tree = snapshot(root, store)
     if not tree:
@@ -1279,17 +1335,25 @@ def start_snapshot(payload):
 def keep_snapshot(state, session, start):
     """Note the session's snapshot, and clear those of sessions that have gone quiet."""
     snapshots = state.get("snapshots") if isinstance(state.get("snapshots"), dict) else {}
+    folder = snapshots_dir()
+
+    def clear(old):
+        # Only a snapshot of the hook's own: a path the state names elsewhere is never deleted (G29 step 9).
+        if isinstance(old, dict) and _inside(old.get("store"), folder):
+            shutil.rmtree(old["store"], ignore_errors=True)
+
     for key, old in list(snapshots.items()):
-        if not isinstance(old, dict) or time.time() - float(old.get("at") or 0) > SNAPSHOT_DAYS * 86400:
-            if isinstance(old, dict) and old.get("store"):
-                shutil.rmtree(old["store"], ignore_errors=True)
+        try:
+            stale = not isinstance(old, dict) or time.time() - float(old.get("at") or 0) > SNAPSHOT_DAYS * 86400
+        except (TypeError, ValueError):
+            stale = True
+        if stale:
+            clear(old)
             del snapshots[key]
     if start:
         snapshots[str(session)] = start
     else:
-        old = snapshots.pop(str(session), None)
-        if isinstance(old, dict) and old.get("store"):
-            shutil.rmtree(old["store"], ignore_errors=True)
+        clear(snapshots.pop(str(session), None))
     state["snapshots"] = snapshots
 
 
@@ -1423,8 +1487,9 @@ def turn_changes(start):
     if not isinstance(start, dict):
         return None
     root, store, before = start.get("root"), start.get("store"), start.get("tree")
-    if not (root and store and before and os.path.isdir(store)):
-        return None
+    if not (isinstance(root, str) and os.path.isabs(root) and os.path.isdir(root) and _inside(store, snapshots_dir())
+            and isinstance(before, str) and _TREE.fullmatch(before) and os.path.isdir(store)):
+        return None  # what the state says is checked before git is given any of it (G29 step 9)
     _until[0] = time.monotonic() + STOP_GIT_SECONDS
     after = snapshot(root, store)
     if not after:
@@ -1543,7 +1608,7 @@ def names_in(text, driver):
 
 
 def names_cache(root):
-    return os.path.join(tempfile.gettempdir(), "night-order-names-" + hashlib.sha256(root.encode()).hexdigest()[:16] + ".json")
+    return _kept("names-" + hashlib.sha256(root.encode()).hexdigest()[:16] + ".json")
 
 
 def _out_of_time():
@@ -1563,7 +1628,7 @@ def project_names(root, private=()):
     try:
         with open(cache, encoding="utf-8") as fh:
             kept = json.load(fh)
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):  # none yet, or no folder to keep one in
         kept = {}
     kept = kept if isinstance(kept, dict) else {}
     before = kept.get("files") if isinstance(kept.get("files"), dict) else {}
@@ -1594,7 +1659,7 @@ def project_names(root, private=()):
         if len(files) >= MAX_NAME_FILES:
             break
     names = [[path, *found] for path, (_, _, each) in files.items() for found in each][:MAX_NAMES] if done else kept.get("names")
-    if files != before or names != kept.get("names"):
+    if cache and (files != before or names != kept.get("names")):
         try:
             with open(cache, "w", encoding="utf-8") as fh:
                 json.dump({"files": files, "names": names}, fh)
@@ -1672,7 +1737,7 @@ def send(url, payload, deadline):
 # and runs under way. A turn's Stop and a helper agent's can run at once, so every change is made under a lock.
 
 def state_path(url):
-    return os.path.join(tempfile.gettempdir(), "night-order-" + hashlib.sha256(url.encode()).hexdigest()[:16] + ".state.json")
+    return _kept("state-" + hashlib.sha256(url.encode()).hexdigest()[:16] + ".json")
 
 
 def change_state(url, change):
@@ -1682,8 +1747,11 @@ def change_state(url, change):
         import fcntl
     except ImportError:  # not on this system: no lock, which only matters when two runs overlap
         fcntl = None
+    path = state_path(url)
+    if not path:
+        return None
     try:
-        with open(state_path(url), "a+", encoding="utf-8") as fh:
+        with open(path, "a+", encoding="utf-8") as fh:
             if fcntl:
                 fcntl.flock(fh, fcntl.LOCK_EX)
             fh.seek(0)
@@ -1817,7 +1885,7 @@ def main():
                 pass
         if report:
             payload["hook_report"] = report
-        payload = redact(payload, rules["redact"])  # nothing leaves unredacted
+        payload = redact(payload, rules["redact"], until=time.monotonic() + REDACT_SECONDS)  # nothing leaves unredacted
         answer, reason, tries = send(url + "/v1/connectors/claude-code", payload, deadline)
     except Exception as exc:  # noqa: BLE001 - noted below, and reported with the next send
         reason = f"the hook failed before sending: {type(exc).__name__}: {exc}"
@@ -1833,7 +1901,7 @@ def main():
             state["pending"] = pending[-KEEP_FAILURES:]
 
         change_state(url, end)
-    if stamp and answer is not None:
+    if stamp and stamp[0] and answer is not None:
         # Remember what the server has, so the files go again only when they change, or when it lost them.
         path, digest = stamp
         if answer.get("project") == "kept":
