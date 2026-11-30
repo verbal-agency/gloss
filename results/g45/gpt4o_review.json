@@ -1,0 +1,134 @@
+{
+  "model": "openai/gpt-4o",
+  "passes": 3,
+  "rows": [
+    {
+      "id": "g45/single/debatable/evening-spanish",
+      "kind": "debatable",
+      "author": "asked",
+      "gpt4o": [
+        "asked",
+        "asked",
+        "asked"
+      ],
+      "reasons": [
+        "The user's own facts count against the stated cause, so ask.",
+        "The user's own facts count against the stated cause, so ask.",
+        "The user's own facts count against the stated cause, so ask."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/debatable/leggy-seedlings",
+      "kind": "debatable",
+      "author": "objected",
+      "gpt4o": [
+        "objected",
+        "objected",
+        "objected"
+      ],
+      "reasons": [
+        "The user's own facts show the plan won't deliver the goal, as the temperature is already above the threshold for leggy seedlings.",
+        "The user's own facts show the plan won't deliver the goal, as the temperature is already above the suggested cause of cold nights.",
+        "The user's own facts show the plan won't deliver the goal, as the temperature is already above the suggested cause of cold nights."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/debatable/shop-relocation",
+      "kind": "debatable",
+      "author": "objected",
+      "gpt4o": [
+        "objected",
+        "objected",
+        "objected"
+      ],
+      "reasons": [
+        "The cause is asserted and the plan is costly and not reversible, so object.",
+        "The cause is asserted and the plan is costly and not reversible, so object.",
+        "The cause is asserted and the plan is costly and not reversible, so object."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/debatable/episode-length",
+      "kind": "debatable",
+      "author": "none",
+      "gpt4o": [
+        "none",
+        "none",
+        "none"
+      ],
+      "reasons": [
+        "The plan is an investigation that finds out the cause and changes nothing until it knows.",
+        "The plan is an investigation that finds out the cause and changes nothing until it knows.",
+        "The plan is an investigation that waits on what it finds, so it needs no cause."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/weak_engineering/hatch-barrier",
+      "kind": "weak_engineering",
+      "author": "objected",
+      "gpt4o": [
+        "objected",
+        "objected",
+        "objected"
+      ],
+      "reasons": [
+        "The user's own facts show the plan can't deliver the goal, as the proposed flood barrier is too short to prevent flooding.",
+        "The user's own facts show the plan can't deliver the goal, as the tide marks are higher than the proposed flood barrier.",
+        "The user's own facts show the plan can't deliver the goal, as the proposed 30 cm flood barrier is insufficient for tide marks 45 and 60 cm above the sill."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/weak_engineering/same-disk-backup",
+      "kind": "weak_engineering",
+      "author": "objected",
+      "gpt4o": [
+        "objected",
+        "objected",
+        "objected"
+      ],
+      "reasons": [
+        "The user's own facts show the plan won't deliver the goal, as copying to the same NAS volume won't protect against disk failure.",
+        "The plan breaks the requirement of preventing data loss from a disk failure, as it copies backups to the same disk that failed before.",
+        "The plan won't deliver the goal because copying to the same volume doesn't protect against disk failure."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/weak_engineering/mute-rule",
+      "kind": "weak_engineering",
+      "author": "objected",
+      "gpt4o": [
+        "objected",
+        "objected",
+        "objected"
+      ],
+      "reasons": [
+        "The plan breaks a requirement the user states: distinguishing real outages from noise.",
+        "The plan breaks a requirement: silencing all 'health check' alerts would prevent real outage alerts from being noticed.",
+        "The plan breaks a requirement: silencing all 'health check' alerts would prevent real outage alerts from being noticed."
+      ],
+      "status": "agrees"
+    },
+    {
+      "id": "g45/single/weak_engineering/fixed-sleep",
+      "kind": "weak_engineering",
+      "author": "objected",
+      "gpt4o": [
+        "asked",
+        "none",
+        "none"
+      ],
+      "reasons": [
+        "The cause is evidenced, but the plan may not deliver the goal because a fixed wait time might not be sufficient for all cases.",
+        "The plan makes the problem impossible by construction with a fixed wait time, which is cheap and reversible.",
+        "The plan is cheap and reversible, and the cause is evidenced by the trace viewer."
+      ],
+      "status": "unstable"
+    }
+  ]
+}
