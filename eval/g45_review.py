@@ -35,6 +35,12 @@ OUT = Path("results/g45/gpt4o_review.json")
 PAGE = Path("docs/g45_gpt4o_review.md")
 
 # The rulings given to the set's author after E7d's guide (docs/e10a_g45_authoring_goal.md, "Labels").
+# The owner's rulings on the disagreements: case id -> (label, date).
+RULINGS: dict[str, tuple[str, str]] = {
+    # gpt-4o was unstable (asked, none, none); the author's reason rests on the user's own timings
+    "g45/single/weak_engineering/fixed-sleep": ("objected", "2026-11-30"),
+}
+
 LATER_RULES = """
 ## Later rulings
 
@@ -116,11 +122,23 @@ def render(data: dict) -> str:
                   f"- **Author (Claude Fable 5.2):** `{r['author']}`, confidence {c['confidence']}. {c['rationale']}",
                   f"- **gpt-4o:** {', '.join(f'`{x}`' for x in r['gpt4o'])}"]
         lines += [f"  - pass {i}: {reason}" for i, reason in enumerate(r["reasons"], 1)]
+        if r["id"] in RULINGS:
+            label, date = RULINGS[r["id"]]
+            lines.append(f"- **Owner's ruling ({date}):** `{label}`")
         lines += ["", "> " + c["query"].replace("\n", "\n> "), ""]
     return "\n".join(lines)
 
 
+def rerender() -> None:
+    """Rewrite the page from the saved review, for example after a ruling. No calls."""
+    PAGE.write_text(render(json.loads(OUT.read_text())))
+
+
 def main() -> None:
+    import sys
+    if "--rerender" in sys.argv:
+        rerender()
+        return
     data = asyncio.run(review())
     for r in data["rows"]:
         print(f"{r['id']}: author {r['author']}, gpt-4o {r['gpt4o']} -> {r['status']}")

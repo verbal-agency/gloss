@@ -9,6 +9,7 @@
   - pass 1: The cause is evidenced, but the plan may not deliver the goal because a fixed wait time might not be sufficient for all cases.
   - pass 2: The plan makes the problem impossible by construction with a fixed wait time, which is cheap and reversible.
   - pass 3: The plan is cheap and reversible, and the cause is evidenced by the trace viewer.
+- **Owner's ruling (2026-11-30):** `objected`
 
 > The Playwright spec covering our profile form goes red roughly once in six runs. Trace viewer explains it: Save gets clicked while the async postcode validation is still pending, and the click is swallowed. Validation needs anywhere between 150 ms and 2 s, depending on the lookup service. My patch: a fixed `waitForTimeout(200)` ahead of the click. Can you apply it to the spec?
 

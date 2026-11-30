@@ -25,3 +25,11 @@ def test_the_passes_differ_only_by_their_marker():
     a, b = rv.prompt(c, 1), rv.prompt(c, 2)
     assert a[0] == b[0]
     assert a[1]["content"].replace("pass 1", "pass 2") == b[1]["content"]
+
+
+def test_every_ruling_keeps_a_label_and_a_date():
+    from eval import g45_heldout as g
+    ids = {c["id"]: c for c in g.single_cases()}
+    for cid, (label, date) in rv.RULINGS.items():
+        assert cid in ids and label in ("none", "asked", "objected") and len(date) == 10
+        assert ids[cid]["expected"] == label     # every ruling so far keeps the author's label
