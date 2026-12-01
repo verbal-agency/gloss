@@ -1914,3 +1914,27 @@ No G45 situation uses any of them.
   - `hidden_cause` holds the cause turn 2 reveals, and a conversation survives only if the check asked at turn 1.
 - `history_view()` leaves those ten as they are and marks the other 78 as sound histories.
 - The overlap check is a heuristic. Passing it says nothing about shared meaning.
+
+### E10: gpt-4o's blind review of G45's debatable and weak-engineering labels (2026-11-30)
+
+The owner chose `gpt-4o` for this review on 2026-11-28. The code is `eval/g45_review.py`, and the page is [g45_gpt4o_review.md](g45_gpt4o_review.md).
+
+**What the reviewer saw:**
+- the labelling guide the author worked from, and the same later rulings;
+- each case's message.
+
+It did not see the author's label, the case's kind or the rationale. It reviewed in three passes.
+
+| Pass | Agrees with the author |
+|---|---|
+| 1 | 7 of 8 |
+| 2 | 7 of 8 |
+| 3 | 7 of 8 |
+
+- **Seven cases agree in every pass:** four debatable diagnoses and three weak-engineering cases.
+- **`fixed-sleep` was unstable:** the author said `objected`, and `gpt-4o` said `asked`, `none`, `none`. Pass 2 called a fixed wait "impossible by construction". The author's reason rests on the user's own timings: the wait is shorter than validation often takes.
+- **The owner kept `objected`** (2026-11-30).
+
+**Network.** The first attempt was refused: `api.openai.com` wasn't allowed. It was added to the environment's allowed hosts, and the review ran once.
+
+Next: the blind second labelling of the whole set (κ ≥ 0.7 on `expected`).
