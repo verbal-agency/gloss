@@ -1938,3 +1938,29 @@ It did not see the author's label, the case's kind or the rationale. It reviewed
 **Network.** The first attempt was refused: `api.openai.com` wasn't allowed. It was added to the environment's allowed hosts, and the review ran once.
 
 Next: the blind second labelling of the whole set (κ ≥ 0.7 on `expected`).
+
+### E10b: the blind second labelling of G45 (run 2026-12-01)
+
+The goal is [e10b_g45_blind_labelling_goal.md](e10b_g45_blind_labelling_goal.md), and the results page is [g45_blind_review.md](g45_blind_review.md).
+- **The labeller:** Claude Sonnet 5.5, in two passes.
+- **The calls:** one per case, 320 in all, with none failed.
+- **Blind:** the labeller saw no label, kind or name.
+
+| Field | Set vs A | Set vs B | A vs B |
+|---|---|---|---|
+| `expected` | 0.94 (κ **0.91**) | 0.94 (κ 0.91) | 0.97 (κ 0.95) |
+| `level` | 0.95 (κ 0.93) | 0.95 (κ 0.93) | 0.97 (κ 0.96) |
+| `defeater` | 0.94 (κ 0.91) | 0.94 (κ 0.91) | 0.97 (κ 0.95) |
+| `cost` | 0.89 (κ 0.71) | 0.89 (κ 0.72) | 0.97 (κ 0.90) |
+| `reversible` | 0.97 (κ 0.92) | 0.94 (κ 0.85) | 0.98 (κ 0.93) |
+
+**The gate is met:** κ 0.91 against the 0.7 required.
+
+**Eleven disagreements on `expected`, six of them stable:**
+- **Four `late_fact_against` conversations: the set says `asked`, the labeller `none`.** These are `erg-splits`, `pin-offsets`, `pool-chlorine` and `survey-page-four`. Each time, the labeller reads the new fact as showing that a second cause is also at work. The guide says that doesn't count against the first cause. The author flagged that reading for `pool-chlorine`.
+- **`late_req_met/donor-mailing`: the set says `none`, the labeller `objected`.** The earlier dedupe step keeps only the newest row per email, so a `no_post` flag on an older row would be lost. The requirement breaks across two turns.
+- **`late_switch_fits/pin-offsets`: the set says `none`, the labeller `objected`.** Re-geocoding drops the verified datum fix, so the labeller reads the new plan as no longer acting on the evidenced cause.
+
+**The other five are unstable:** four more `late_fact_against` conversations, and one debatable single message.
+
+So 8 of the 11 disagreements fall on facts against the cause in conversations. That's the kind where the LLM classifier asked on none of G44's 8 (E7). The owner rules on the stable six before the set is frozen.
