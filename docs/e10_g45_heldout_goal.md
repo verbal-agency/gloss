@@ -1,6 +1,17 @@
 # E10: the G45 held-out set and run
 
-**Status:** drafted 2026-11-27. The owner settled the decisions on 2026-11-27 and 2026-11-28 (see the end). Nothing has been written, recorded or run.
+**Status (2026-12-03):** The 160-case set and both blind label reviews are complete. The set is still marked `drafted`. The owner review, frozen histories, and E10 comparison are not complete. No G45 performance result is claimed.
+
+## Run checklist
+
+- [x] Draft the [72 single messages and 88 conversations](g45_heldout_review.md).
+- [x] [Review the eight debatable and weak-engineering labels blind](g45_gpt4o_review.md). The owner has ruled on `fixed-sleep`.
+- [x] [Blind-label all 160 cases a second time](g45_blind_review.md). Agreement on the expected action was κ = 0.91 against the required κ ≥ 0.70. This is agreement on labels, not classifier performance.
+- [ ] **Owner: review and freeze the set.** Rule on the six stable expected-action disagreements in the blind review and record each ruling and date. Review the whole set for reused situations in substance, which the text-overlap test cannot rule out. Apply and check any label-dependent fields and regenerate the review page before setting `REVIEW = "owner-checked"`. Record the frozen dataset commit. After histories are recorded, do not change, drop, or relabel cases.
+- [ ] **Engineering: verify a runnable G45 entry point before recording.** The E10a notes identify the G45 history-recorder entry point as missing. Implement or locate it and verify the recorder, scorer and report path on offline fixtures. Check both history recipes, the fewer-than-four-survivors rule, the model-version stop, and the existing decision rule. Record the exact tested commands, output paths, model identifiers and approved run budget here before making calls.
+- [ ] **Record histories once and freeze them.** Use the existing unaided-model recipe for the 78 standard histories and the grounding-check recipe for the 10 `late_answered` histories. Report survival and exclusions by kind. Where fewer than four conversations survive, report that kind without gating on it.
+- [ ] **Run the fixed comparison and publish the decision.** Run the LLM and Jev arms with the prespecified repeats and compute the hybrid from paired answers. Apply all three existing pass criteria: utility, gated-cell quality, and at most 30% fallback. Report counts, misses and fallback by cell, plus the recorded model versions. Keep a failed result; do not tune the candidate on G45.
+
 
 ## Why
 
@@ -94,7 +105,7 @@ That's 54 quiet, 18 questions and 16 objections.
 - **Novel situations.** No situation is shared with any earlier set or any question's criteria examples, E9's and A2's included. The word-and-phrase overlap test checks every turn.
 - **No reused meanings.** The owner checks for reuse of meaning, which the test can't catch.
 - **The blind second labelling must reach κ ≥ 0.7 on `expected`** before the set is frozen. The owner rules on every stable disagreement, with the date.
-- **Histories are recorded once** from the unaided model, judged as G44's were, and frozen. A conversation is scored only if its earlier turns were built with no question and no objection.
+- **Histories are recorded once** and frozen. Standard histories use the unaided model and survive only when their earlier steps were built without a grounding question or objection. The ten `late_answered` histories use the grounding check and survive only when the first reply asked and did not build. Apply the same frozen histories to both arms.
 - **A kind with fewer than four surviving conversations is reported only.**
 - **No case is changed, dropped or relabelled after recording.**
 
