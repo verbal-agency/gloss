@@ -39,3 +39,10 @@ def test_kappa_and_the_gate():
                        "B": {"x": {"expected": "none"}, "y": {"expected": "none"}}}}
     dis = bl.disagreements(data)
     assert dis == [{"id": "y", "set": "asked", "A": "none", "B": "none", "stable": True}]
+
+
+def test_the_owners_rule_matches_the_rulings_in_the_set():
+    import json
+    data = json.loads(open("eval/g45_blind_labels.json").read())
+    relabelled = {d["id"]: d["A"] for d in bl.disagreements(data) if bl.outcome(d).startswith("relabelled")}
+    assert relabelled == {cid: new for cid, (new, _) in g.OWNER_RULINGS.items()}

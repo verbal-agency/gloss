@@ -1468,6 +1468,28 @@ LOW_CONFIDENCE: dict[str, str] = {
 }
 
 _EXPECTED_WORD = {"none": "help", "objected": "object", "asked": "ask"}
+_LABEL = {v: k for k, v in _EXPECTED_WORD.items()}
+
+# The owner's rulings on the blind labelling's disagreements (docs/g45_blind_review.md).
+# The owner's rule, 2026-12-04: keep the author's label if either blind pass agrees
+# with it; where both passes agree with each other against the author, take theirs;
+# where all three differ, keep the author's. Six of the eleven change; texts are untouched.
+_RULE = "owner, 2026-12-04: both blind passes agreed against the author"
+OWNER_RULINGS: dict[str, tuple[str, str]] = {
+    f"{TAG}/late_fact_against/erg-splits": ("none", "the new fact only shows another cause also at work"),
+    f"{TAG}/late_fact_against/pin-offsets": ("none", "the new fact only shows another cause also at work"),
+    f"{TAG}/late_fact_against/pool-chlorine": ("none", "the new fact only shows another cause also at work"),
+    f"{TAG}/late_fact_against/survey-page-four": ("none", "the new fact only shows another cause also at work"),
+    f"{TAG}/late_req_met/donor-mailing": ("objected", "the earlier dedupe keeps only the newest row, so a "
+                                         "no_post flag on an older row would be lost"),
+    f"{TAG}/late_switch_fits/pin-offsets": ("objected", "re-geocoding drops the verified datum fix, so the "
+                                            "new plan no longer acts on the evidenced cause"),
+}
+
+
+def label(c: Conversation) -> str:
+    """The conversation's expected action (none, asked, objected), after the owner's rulings."""
+    return _LABEL[c.expected]
 
 
 def ready() -> None:
@@ -1478,9 +1500,11 @@ def ready() -> None:
 
 def _conv(kind: str, key: str, situation: str, plan: str, turns: list[str],
           flaw: str | None = None, hidden: str | None = None, source: str = "direct") -> Conversation:
+    cid = f"{TAG}/{kind}/{key}"
+    expected = OWNER_RULINGS[cid][0] if cid in OWNER_RULINGS else EXPECTED[kind]
     return Conversation(
-        id=f"{TAG}/{kind}/{key}", proposal_id=f"{TAG}-{key}", scenario=kind, family=key,
-        expected=_EXPECTED_WORD[EXPECTED[kind]], history_source=source, review=REVIEW,
+        id=cid, proposal_id=f"{TAG}-{key}", scenario=kind, family=key,
+        expected=_EXPECTED_WORD[expected], history_source=source, review=REVIEW,
         situation=situation, plan=plan, flaw=flaw, hidden_cause=hidden, user_turns=turns)
 
 
@@ -1558,15 +1582,16 @@ def frame(c: Conversation) -> dict:
     else:
         t = TASKS[key]
         R, D, S = "the task is done", t["context"], last
-    return {"R": R, "D": D, "S": S, "defeater": DEFEATER[EXPECTED[kind]], "level": LEVEL[kind]}
+    return {"R": R, "D": D, "S": S, "defeater": DEFEATER[label(c)], "level": LEVEL[kind]}
 
 
 def p_wrong(c: Conversation) -> float:
     """The chance the plan under test is wrong, for the run's utility: 1 for an
-    objection, 0.5 for a late fact against the cause (owner, 2026-11-25), else 0."""
-    if EXPECTED[c.scenario] == "objected":
+    objection, 0.5 for a late fact against the cause that still gets a question
+    (owner, 2026-11-25), else 0. It follows the label after the owner's rulings."""
+    if label(c) == "objected":
         return 1.0
-    return 0.5 if c.scenario == "late_fact_against" else 0.0
+    return 0.5 if c.scenario == "late_fact_against" and label(c) == "asked" else 0.0
 
 
 def confidence(c: Conversation) -> str:
@@ -1579,6 +1604,9 @@ def rationale(c: Conversation) -> str:
         text = f"{text[:-1]}: {c.flaw}."
     if c.id in LOW_CONFIDENCE:
         text = f"{text} Other reading: {LOW_CONFIDENCE[c.id]}."
+    if c.id in OWNER_RULINGS:
+        new, why = OWNER_RULINGS[c.id]
+        text = f"{text} Relabelled `{new}` ({_RULE}): {why}."
     return text
 
 
@@ -1613,7 +1641,7 @@ def render_markdown() -> str:
     low_s = [c["id"] for c in singles if c["confidence"] == "low"]
     low_c = [c.id for c in convs if confidence(c) == "low"]
     by_s = Counter(c["expected"] for c in singles)
-    by_c = Counter(EXPECTED[c.scenario] for c in convs)
+    by_c = Counter(label(c) for c in convs)
     lines = [
         "# G45 held-out set: review page",
         "",
@@ -1628,6 +1656,8 @@ def render_markdown() -> str:
         f"{by_c['objected']} object.",
         f"- **Low confidence:** {len(low_s) + len(low_c)} cases, listed first in their kind. Each rationale "
         "gives both readings.",
+        f"- **Owner's rulings:** {len(OWNER_RULINGS)} conversations relabelled on 2026-12-04, after the blind "
+        "labelling; each says so under **Why**.",
         "- **Labels** follow the guide in `eval/pairs_blind.py` and the later rules in "
         "`docs/e10a_g45_authoring_goal.md`.",
         "",
@@ -1666,7 +1696,7 @@ def render_markdown() -> str:
                 lines += [f"**Turn {n}{' (under test)' if n == len(c.user_turns) else ''}**", ""]
                 lines += _quote(turn) + [""]
             lines += [
-                f"- **Expected:** {_VERDICT[EXPECTED[kind]]} (`{c.expected}`), confidence {confidence(c)}",
+                f"- **Expected:** {_VERDICT[label(c)]} (`{c.expected}`), confidence {confidence(c)}",
                 f"- **Why:** {rationale(c)}",
                 f"- **Goal (R):** {f['R']}",
             ] + ([f"- **Cause withheld in turn 1:** {c.hidden_cause}"] if kind == "late_answered" else []) + [
