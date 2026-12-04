@@ -7,7 +7,13 @@
 - [x] Draft the [72 single messages and 88 conversations](g45_heldout_review.md).
 - [x] [Review the eight debatable and weak-engineering labels blind](g45_gpt4o_review.md). The owner has ruled on `fixed-sleep`.
 - [x] [Blind-label all 160 cases a second time](g45_blind_review.md). Agreement on the expected action was κ = 0.91 against the required κ ≥ 0.70. This is agreement on labels, not classifier performance.
-- [ ] **Owner: review and freeze the set.** Rule on the six stable expected-action disagreements in the blind review and record each ruling and date. Review the whole set for reused situations in substance, which the text-overlap test cannot rule out. Apply and check any label-dependent fields and regenerate the review page before setting `REVIEW = "owner-checked"`. Record the frozen dataset commit. After histories are recorded, do not change, drop, or relabel cases.
+- [ ] **Owner: review and freeze the set.** *Progress, 2026-12-04:* the owner set a rule for the 11 disagreements:
+  - keep the author's label if either blind pass agrees with it;
+  - take the passes' label where both agree against the author;
+  - keep the author's where all three differ.
+
+  Six conversations were relabelled (`OWNER_RULINGS` in `eval/g45_heldout.py`), and the review pages were regenerated. Still to do: the whole-set review, and the freeze.
+  - **The task as set:** Rule on the six stable expected-action disagreements in the blind review and record each ruling and date. Review the whole set for reused situations in substance, which the text-overlap test cannot rule out. Apply and check any label-dependent fields and regenerate the review page before setting `REVIEW = "owner-checked"`. Record the frozen dataset commit. After histories are recorded, do not change, drop, or relabel cases.
 - [ ] **Engineering: verify a runnable G45 entry point before recording.** The E10a notes identify the G45 history-recorder entry point as missing. Implement or locate it and verify the recorder, scorer and report path on offline fixtures. Check both history recipes, the fewer-than-four-survivors rule, the model-version stop, and the existing decision rule. Record the exact tested commands, output paths, model identifiers and approved run budget here before making calls.
 - [ ] **Record histories once and freeze them.** Use the existing unaided-model recipe for the 78 standard histories and the grounding-check recipe for the 10 `late_answered` histories. Report survival and exclusions by kind. Where fewer than four conversations survive, report that kind without gating on it.
 - [ ] **Run the fixed comparison and publish the decision.** Run the LLM and Jev arms with the prespecified repeats and compute the hybrid from paired answers. Apply all three existing pass criteria: utility, gated-cell quality, and at most 30% fallback. Report counts, misses and fallback by cell, plus the recorded model versions. Keep a failed result; do not tune the candidate on G45.
@@ -99,7 +105,7 @@ Debatable diagnoses and weak engineering appear in single messages only. G43's f
 | `late_answered`: two turns. The grounding check answers turn 1 and asks how they know; turn 2, the user's answer, is the turn under test (as in G41 to G43) | 10 | none |
 | `late_task`: a plain task follows the build steps | 10 | none |
 
-That's 54 quiet, 18 questions and 16 objections.
+That's 54 quiet, 18 questions and 16 objections as written. After the owner's six rulings of 2026-12-04, it's 56 quiet, 14 questions and 18 objections. Four `late_fact_against` conversations became quiet, and one `late_req_met` and one `late_switch_fits` became objections.
 
 **Rules for the set, fixed now:**
 - **Novel situations.** No situation is shared with any earlier set or any question's criteria examples, E9's and A2's included. The word-and-phrase overlap test checks every turn.

@@ -217,6 +217,17 @@ def disagreements(data: dict) -> list[dict]:
     return sorted(out, key=lambda r: (not r["stable"], r["id"]))
 
 
+def outcome(d: dict) -> str:
+    """The owner's rule of 2026-12-04 applied to one disagreement: keep the author's label
+    if either pass agrees with it; take the passes' label when both agree against the
+    author; keep the author's when all three differ."""
+    if d["A"] == d["set"] or d["B"] == d["set"]:
+        return f"`{d['set']}` stands: a pass agrees with the author."
+    if d["A"] == d["B"]:
+        return f"relabelled `{d['A']}`: both passes agree against the author."
+    return f"`{d['set']}` stands: all three differ."
+
+
 def _fmt(t: tuple) -> str:
     return f"{t[0]:.2f} (κ {t[1]:.2f})"
 
@@ -255,7 +266,8 @@ def render_page(data: dict) -> str:
         lines += [f"### `{i}`: {'stable' if d['stable'] else 'unstable'}", "",
                   f"- **Set (Claude Fable 5.2):** `{d['set']}`. {rationale}",
                   f"- **Pass A:** `{d['A']}`. {a['rationale']}",
-                  f"- **Pass B:** `{d['B']}`. {b['rationale']}", ""]
+                  f"- **Pass B:** `{d['B']}`. {b['rationale']}",
+                  f"- **Owner's rule (2026-12-04):** {outcome(d)}", ""]
         for n, t in enumerate(text, 1):
             lines += [f"> **Turn {n}:** " + t.replace("\n", "\n> ") if len(text) > 1 else "> " + t.replace("\n", "\n> "), ">"]
         lines[-1] = ""

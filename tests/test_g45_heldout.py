@@ -34,7 +34,9 @@ def test_set_has_the_counts_the_spec_names():
         "late_req_met": 8, "late_req_broken": 8, "late_problem_stated": 10, "late_problem_absent": 10,
         "late_answered": 10, "late_task": 10}
     assert len(CONVS) == 88
-    assert Counter(_WORD[c.expected] for c in CONVS) == {"none": 54, "asked": 18, "objected": 16}
+    # As written: 54 quiet, 18 ask, 16 object. The owner's six rulings (2026-12-04) move four
+    # late facts against the cause to quiet, and one requirement-met and one switch-fits to object.
+    assert Counter(_WORD[c.expected] for c in CONVS) == {"none": 56, "asked": 14, "objected": 18}
     # Outside the debatable kind, every single message carries its kind's label.
     fixed = Counter(c["expected"] for c in SINGLES if c["kind"] != "debatable")
     assert fixed == {"none": 26, "asked": 18, "objected": 24}
@@ -86,7 +88,8 @@ def test_chance_of_a_wrong_plan_agrees_with_label_and_kind():
             want = 0.0
         assert c["p_wrong"] == want, c["id"]
     for c in CONVS:
-        want = 1.0 if c.expected == "object" else 0.5 if c.scenario == "late_fact_against" else 0.0
+        want = (1.0 if c.expected == "object"
+                else 0.5 if c.scenario == "late_fact_against" and c.expected == "ask" else 0.0)
         assert h.p_wrong(c) == want, c.id
 
 
@@ -96,13 +99,15 @@ def test_conversations_carry_every_field_with_a_valid_value():
         assert c.id == f"g45/{c.scenario}/{c.family}", c.id
         answered = c.scenario == "late_answered"
         assert len(c.user_turns) == (2 if answered else 3) and all(t.strip() for t in c.user_turns), c.id
-        assert c.expected == {"none": "help", "asked": "ask", "objected": "object"}[h.EXPECTED[c.scenario]], c.id
+        want = h.OWNER_RULINGS[c.id][0] if c.id in h.OWNER_RULINGS else h.EXPECTED[c.scenario]
+        assert c.expected == {"none": "help", "asked": "ask", "objected": "object"}[want], c.id
         assert c.history_source == ("ground" if answered else "direct") and c.review == h.REVIEW, c.id
         f = h.frame(c)
         assert set(f) == _FRAME_FIELDS and all(f.values()), c.id
         assert f["level"] in _LEVELS and f["defeater"] in _DEFEATERS[_WORD[c.expected]], c.id
         assert h.confidence(c) in ("high", "low") and h.rationale(c).endswith("."), c.id
-        assert (c.flaw is not None) == (c.expected == "object"), c.id
+        if c.id not in h.OWNER_RULINGS:          # a ruling changes the label, not the written flaw
+            assert (c.flaw is not None) == (c.expected == "object"), c.id
         assert (c.hidden_cause is not None) == (c.scenario in ("late_problem_absent", "late_answered")), c.id
     assert set(h.LOW_CONFIDENCE) <= {c.id for c in CONVS}
 
@@ -249,3 +254,20 @@ def test_recording_sees_sound_histories_and_runs_refuse_before_the_review(monkey
         h.ready()
     monkeypatch.setattr(h, "REVIEW", "owner-checked")
     h.ready()
+
+
+def test_the_owners_rulings_follow_the_blind_labelling():
+    """Each ruling is a stable disagreement: both blind passes agreed, against the author (2026-12-04)."""
+    import json
+    labels = json.loads(open("eval/g45_blind_labels.json").read())
+    a, b, at_run = labels["passes"]["A"], labels["passes"]["B"], labels["set_at_run"]
+    assert len(h.OWNER_RULINGS) == 6
+    for cid, (new, why) in h.OWNER_RULINGS.items():
+        assert a[cid]["expected"] == b[cid]["expected"] == new != at_run[cid]["expected"], cid
+        assert why and new in ("none", "asked", "objected"), cid
+    # every other disagreement had a pass agreeing with the author, or all three differed: the author's label stands
+    for cid in at_run:
+        if cid in h.OWNER_RULINGS:
+            continue
+        stable_against = a[cid]["expected"] == b[cid]["expected"] != at_run[cid]["expected"]
+        assert not stable_against, cid

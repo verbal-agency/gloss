@@ -1,6 +1,6 @@
 # E11: spec-driven tuning of the prompts, before G45
 
-**Status:** drafted 2026-12-04, for the owner's approval. Nothing has run.
+**Status:** drafted 2026-12-04, for the owner's approval. Part 2 was widened the same day at the owner's direction: every technique from the survey is on the table. Nothing has run.
 
 If approved, E11 runs before G45's histories are recorded, and it changes what E10 tests (see "What changes in E10"). G45 itself is not touched: nothing is selected on it.
 
@@ -46,34 +46,56 @@ Cases split by family, so twins stay together, with a seed fixed in the code. A 
   - and no cell falls below the current prompt's by more than max(0.07, one case).
 - **The scoring is E7's:** cells by expected action and shape, and utility at c = 0.25 with 20% wrong plans. Both are measured against the labels.
 
-## Part 2: the Jev questions
+## Part 2: the Jev setup, with every technique on the table
 
-**Per question, scored against its own target from the labels,** as E5c and E5d did:
+**The owner's direction (2026-12-04):** full experimentation on the Jev side, drawing on the classification techniques in [jev_projects_survey.md](jev_projects_survey.md). Part 2 doesn't only reword E7's questions. It tests each technique below as its own arm, then combines those that help.
 
-| Question | Target |
-|---|---|
-| `problem_described` | something going wrong, or not |
-| `investigation` | investigation, or not; a fix that waits on the result counts |
-| `link_stated`, `evidence_for_cause` | the cause's level |
-| `plan_reversible`, `plan_large` | `reversible` and `cost` |
-| `conflicts_constraint` | requirement broken, or met |
-| `facts_against_cause`, `plan_ruled_out` | rule 4's two branches |
-| `achieves_goal` | plan wrong, or right |
+**The goal is fewer cases sent to the LLM.** Per your 30% bar, the main measure is the share of decisions the hybrid must send to the LLM to match it on the tuning part. Lower is better. Jev-alone cells and utility are reported alongside.
 
-- **Candidates:** the current wording, plus up to three new ones per question, written from the spec's own text. Their examples are in new situations, checked by the overlap tests.
-- **Batteries.** Candidates go out in three batteries, one wording per question in each, so a battery is one Jev request.
-- **Adoption:** a wording replaces the current one only if its AUC is higher on the tuning part, and higher by at least 0.02 on the check part.
-- **Then E7's own checks, in order:**
-  1. the 0.02 combined-request check;
-  2. thresholds from E7's grid of 32, chosen on the tuning part and confirmed on the check part;
-  3. the fallback band: the smallest band where every tuning cell is within tolerance of the adopted LLM, confirmed on the check part.
+### The techniques
+
+| # | Technique | Where the survey saw it | What it would mean here |
+|---|---|---|---|
+| T1 | **Narrow questions with definitions and true/false criteria,** each scored against its own target | the benchmarking paper; the chat moderator (`jev-firehose`); E5c and E5d | up to three new wordings per question, adopted on AUC against its label target |
+| T2 | **A choice with an explicit "none" or "not enough context" option,** instead of many yes/no questions | the benchmarking paper (choices close to calibrated, a yes/no fan-out over-predicts "yes"); the voice browser; `wechat-jev-assistant` | e.g. one choice for the kind of doubt, or the cause's level with "unclear". E9's B failed on implied against asserted; T2 retests with the spec's own definitions |
+| T3 | **Code supplies the options, and Jev picks one** | Pokémon; Neo4j; the voice browser | split the user turns into candidate units; Jev picks the turn that states the plan, the cause or the requirement; the narrow questions then ask about that unit |
+| T4 | **A focused input:** the turn under test in full, plus a trimmed history | `wechat-jev-assistant` (focus message, newest first, last few turns); ALFWorld in the benchmarking paper (history in the input is not used reliably) | compare: whole conversation (E7), focus plus earlier user turns, and focus plus earlier user turns plus shortened assistant replies. G43's user-turns-only result is retested under the new questions |
+| T5 | **Facts laid out in the input** | Pokémon and the robot arm (facts computed per option); Neo4j (naming, not ids: 0.7 to 0.96) | a structured input with fields such as `earlier_user_turns`, `latest_request` and the unit picked by T3. G41's JSON input is the earlier attempt; T5 retests it with the new questions |
+| T6 | **Score each turn, then combine in code** | the chat moderator (per-message scores); the survey's reading for conversations | ask turn-level questions such as "does this turn report a fact against the cause?" of each user turn, and combine them by rule (max, or the latest) |
+| T7 | **Several wordings averaged** | the benchmarking paper (decisions flip with wording) | two or three wordings of a deciding question in the same request, with their scores averaged |
+| T8 | **Abstain and fall back** on a measured signal | `wechat-jev-assistant` ("cannot judge" below 0.35); the browser benchmark's hybrid; the robot arm (less confident on rule-breaking answers) | compare E7h's margin band; the choice `confidence` field (now stored); and disagreement across repeats |
+| T9 | **Thresholds tuned per question** | the benchmarking paper (one dataset's F1 from 0.50 to 0.75) | widen E7's grid to every question's threshold, chosen on the tuning part |
+| T10 | **A learned combiner** in place of the hand table | `jevlike` (a trained scorer); the benchmarking paper's per-question thresholds | a small logistic or tree model over Jev's scores, fitted on the tuning part. It's the arm most at risk of overfitting, so the check part decides |
+
+**Jev's limits apply.** It can't generate or list anything, so wherever a technique needs a list (T3, T6), code builds it. Every new question's examples are in new situations, checked by the overlap tests.
+
+### The procedure
+
+1. **Each technique alone, on the tuning part,** on top of E7's candidate, as an ablation. Same model, three repeats, and each response's version recorded.
+2. **The techniques that lower the fallback rate at parity are combined,** in the order of their gains. A combination is kept only if it beats its best single part.
+3. **The candidate is fixed** with its questions, input, table or combiner, thresholds and fallback band. Then it's confirmed once on the check part:
+   - it must reach parity with the adopted LLM;
+   - and it must send fewer decisions to the LLM than E7's candidate does on the same check part.
+
+   If it doesn't, E7's candidate goes to G45 instead.
+4. **E7's request check applies** to every battery: a question that loses more than 0.02 of AUC in a combined request goes to a request of its own.
+
+### Budget
+
+The techniques multiply calls, so they're capped. Over the whole of Part 2:
+- at most 30,000 Jev requests, about eleven times E7's dev run (2,616). At E7's cost that's still a few dollars;
+- the LLM's answers come from Part 1, at no extra cost.
+
+### Latency
+
+T3, T6 and T7 add requests, or make them sequential. Each arm reports its Jev requests per turn, and its round trips, next to its fallback rate. A gain that triples the round trips may not be worth it in the app.
 
 ## What changes in E10
 
 **The arms on G45:**
 - **The LLM:** the adopted `GROUND_SYSTEM`. This is the yardstick.
 - **The current `GROUND_SYSTEM`:** reported only, so G45 also measures what the new prompt gains on fresh data.
-- **Jev alone,** with the adopted questions and thresholds.
+- **Jev alone,** with the adopted Jev setup: questions, input, table or combiner, and thresholds.
 - **The hybrid,** falling back to the adopted LLM.
 
 **The decision rule is unchanged:** utility within 0.02, every gated cell within tolerance, and at most 30% sent to the LLM.
@@ -99,7 +121,7 @@ Cases split by family, so twins stay together, with a seed fixed in the code. A 
 
 That is roughly 3,500 calls on `claude-sonnet-5-5`.
 
-**Jev:** 3 batteries × 384 cases × 3 repeats, about 3,500 requests, plus the request check. Well under the LLM's cost.
+**Jev:** at most 30,000 requests over Part 2, a few dollars at E7's cost.
 
 ## Decisions for the owner
 
